@@ -1,0 +1,42 @@
+# Build output
+bin/
+obj/
+.vs/
+*.user
+TestResults/
+
+# Spike work: copies of other repositories, tool installs, environments, large indexes (spec 3 Must 8: no excerpts
+# or copied code in this repository, which is pushed to GitHub)
+Spike/**/work/
+Spike/**/tools/
+Spike/**/.venv/
+Spike/**/grammars/
+Spike/**/__pycache__/
+Spike/**/*.scip
+Spike/**/results/
+Spike/**/*.jsonl
+Spike/S3/sample.json
+Spike/S4/*.tsv
+Spike/S2/census.json
+Spike/S5/*.json
+Spike/S1/*.json
+Spike/S1/proto/
+Spike/S3/dotnet/bin/
+Spike/S3/dotnet/obj/
+Spike/**/*.log
+Spike/**/*.txt
+Spike/**/*.tsv
+
+# Tools grepo runs (moved out of Spike 2026-11-29): installed binaries and environments, not source
+tools/scip-dotnet/
+tools/**/.venv/
+tools/**/grammars/
+tools/**/__pycache__/
+
+# Private material (owner 2026-11-30): real-data evidence, the deny list, spikes run on real data, logs
+private-issues/
+Spike/
+*.log
+
+# This machine's extra folder rules (tool-specific names)
+local-rules.txt

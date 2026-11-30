@@ -1,0 +1,1067 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Global Repository</title>
+<style>
+  :root { color-scheme: light dark; --bg:#fbfbfa; --fg:#1d1d1b; --muted:#6b6b66; --line:#e3e2de; --accent:#2f5d8a; --chip:#eef2f6; --warn:#9a4b00; --ok:#2e6b3a; --panel:#ffffff; --danger:#a12a2a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#161615; --fg:#ecebe7; --muted:#a3a29c; --line:#2e2e2b; --accent:#8db4dc; --chip:#24292f; --warn:#f0a35e; --ok:#7fc48d; --panel:#1e1e1c; --danger:#ef8a8a; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui, "Segoe UI", sans-serif; }
+  header { padding:12px 16px; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:center; flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header .status { color:var(--muted); font-size:12px; margin-left:auto; }
+  #health { display:none; padding:8px 16px; font-size:13px; border-bottom:1px solid var(--line); }
+  #health.warn, #health.error { display:block; }
+  #health.warn { color:var(--warn); } #health.error { color:var(--danger); font-weight:600; }
+  #health .more { color:var(--muted); font-weight:400; }
+  nav.tabs { display:flex; gap:4px; flex-wrap:wrap; }
+  nav.tabs button, .sub button { background:transparent; color:var(--fg); border:1px solid transparent; border-radius:6px; padding:5px 10px; cursor:pointer; font:inherit; }
+  nav.tabs button.on, .sub button.on { border-color:var(--line); background:var(--panel); font-weight:600; }
+  main { padding:16px; max-width:1200px; margin:0 auto; }
+  form, .filters { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:center; }
+  input[type=search], input[type=text] { flex:1 1 260px; padding:8px 10px; font:inherit; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  input.narrow { flex:0 1 200px; }
+  select, option { background-color:var(--bg); color:var(--fg); }
+  select, .btn { padding:7px 8px; font:inherit; border:1px solid var(--line); border-radius:6px; }
+  .btn { background:var(--accent); color:var(--bg); border-color:var(--accent); cursor:pointer; }
+  .btn.ghost { background:transparent; color:var(--fg); border-color:var(--line); }
+  label.ck { font-size:13px; display:flex; gap:4px; align-items:center; white-space:nowrap; }
+  .meta { color:var(--muted); font-size:12px; margin:4px 0 10px; }
+  .hit, .grp { padding:10px 0; border-top:1px solid var(--line); }
+  .grp.ignored { opacity:.65; }
+  .name { font-weight:600; }
+  .path { font-family:ui-monospace, Consolas, monospace; font-size:12px; color:var(--muted); word-break:break-all; }
+  a.p { color:inherit; text-decoration:none; border-bottom:1px dotted var(--muted); cursor:pointer; }
+  a.p:hover { color:var(--accent); border-bottom-color:var(--accent); }
+  a.reveal, a.act { margin-left:6px; font-size:11px; color:var(--accent); cursor:pointer; text-decoration:none; white-space:nowrap; }
+  a.act.danger { color:var(--danger); }
+  a.act.armed { font-weight:700; text-decoration:underline; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-top:4px; align-items:center; }
+  .chip { background:var(--chip); border-radius:4px; padding:1px 6px; font-size:12px; }
+  .chip.warn { color:var(--warn); }
+  .chip.ok { color:var(--ok); }
+  .why { font-size:12px; color:var(--muted); margin-top:2px; }
+  .snip { font-size:13px; margin-top:4px; line-height:1.45; }
+  .snip b { background:var(--chip); padding:0 2px; border-radius:3px; }
+  .note { font-size:13px; color:var(--muted); margin-top:2px; overflow-wrap:anywhere; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin-bottom:14px; }
+  .tile { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; }
+  .tile .v { font-size:20px; font-weight:600; font-variant-numeric:tabular-nums; }
+  .tile .l { font-size:12px; color:var(--muted); }
+  .sub { display:flex; gap:4px; flex-wrap:wrap; margin-bottom:10px; }
+  .loc { display:flex; gap:8px; align-items:baseline; padding:2px 0; flex-wrap:wrap; }
+  .loc.row { display:grid; grid-template-columns:44px 1fr; gap:8px; flex-wrap:nowrap; }
+  .loc.row .chip { display:inline-block; margin-left:4px; }
+  .loc .tag { font-size:11px; min-width:44px; color:var(--muted); }
+  .loc .tag.keep { color:var(--ok); font-weight:600; }
+  .loc.gone { text-decoration:line-through; opacity:.5; }
+  table { border-collapse:collapse; width:100%; }
+  td, th { text-align:left; padding:6px 8px; border-top:1px solid var(--line); vertical-align:top; font-size:13px; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  td.n { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .more { margin:12px 0; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
+  .toast { position:fixed; bottom:16px; right:16px; max-width:min(520px, calc(100vw - 32px)); background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:8px 12px; font-size:12px; display:none; }
+  .hidden { display:none; }
+  .sig { font-family:ui-monospace, Consolas, monospace; font-size:12px; background:var(--chip); border-radius:4px; padding:2px 6px; margin-top:3px; white-space:pre-wrap; word-break:break-word; }
+  .verdict { font-weight:700; text-transform:uppercase; font-size:11px; letter-spacing:.04em; border-radius:4px; padding:1px 6px; }
+  .verdict.adopt { color:var(--bg); background:var(--ok); }
+  .verdict.extend { color:var(--bg); background:var(--accent); }
+  .verdict.build { color:var(--bg); background:var(--warn); }
+  .answer { font-size:15px; margin:6px 0 12px; }
+  .refrow { display:grid; grid-template-columns:1fr auto; gap:8px; padding:2px 0; border-top:1px dotted var(--line); }
+  .refrow .path { word-break:break-all; }
+  h3.repo { font-size:13px; margin:12px 0 4px; font-weight:600; }
+  #tab-help { max-width:860px; }
+  #tab-help h2 { font-size:15px; margin:18px 0 6px; }
+  #tab-help dl { display:grid; grid-template-columns:minmax(120px, 190px) 1fr; gap:6px 14px; margin:0; }
+  #tab-help dt { font-weight:600; }
+  #tab-help dd { margin:0; color:var(--fg); }
+  #tab-help ol { padding-left:20px; }
+  #tab-help li { margin-bottom:8px; }
+  code { font-family:ui-monospace, Consolas, monospace; font-size:12px; background:var(--chip); border-radius:3px; padding:0 3px; }
+  pre.cmd { font-family:ui-monospace, Consolas, monospace; font-size:12px; background:var(--chip); border-radius:4px; padding:8px 10px; margin:6px 0; white-space:pre-wrap; word-break:break-all; }
+  @media (max-width:600px) { #tab-help dl { grid-template-columns:1fr; } #tab-help dd { margin-bottom:8px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Global Repository</h1>
+  <nav class="tabs"><button data-tab="search" class="on">Search</button><button data-tab="code">Code</button><button data-tab="cleanup">Clean-up</button><button data-tab="help">Help</button></nav>
+  <span class="status" id="status"></span>
+</header>
+<div id="health" role="status"></div>
+<main>
+  <section id="tab-search">
+    <form id="f">
+      <select id="smode" title="Search file names, or the text inside documents"><option value="names">in names</option><option value="text">in document text</option><option value="columns">in spreadsheet columns</option></select>
+      <input type="search" id="q" placeholder="Name words (typos OK), or leave blank to list by filters…" autofocus>
+      <select id="kind"><option value="">any kind</option></select>
+      <select id="format"><option value="">any format</option></select>
+      <select id="layer"><option value="">any layer</option></select>
+      <select id="restricted"><option value="">restricted: any</option><option value="yes">restricted only</option><option value="no">not restricted</option></select>
+      <input type="text" id="root" class="narrow" placeholder="in folder, e.g. D:\AgentLab">
+      <select id="sort"><option value="">best match / newest</option><option value="newest">newest first</option><option value="largest">largest first</option><option value="name">by name</option></select>
+      <button class="btn" type="submit">Search</button>
+    </form>
+    <div class="meta" id="meta">Type name words, or leave the box blank and pick a kind or format to list everything of that type. See Help for examples.</div>
+    <div id="results"></div>
+    <div class="more hidden" id="smorewrap"><button class="btn ghost" id="smore">More</button></div>
+  </section>
+
+  <section id="tab-code" class="hidden">
+    <form id="cf">
+      <select id="cmode">
+        <option value="similar">Is there already… (planned name)</option>
+        <option value="need">Is there already… (in words)</option>
+        <option value="find">Find a symbol</option>
+        <option value="members">Members of a type</option>
+        <option value="refs">Who uses it</option>
+        <option value="tests">Tests for it</option>
+        <option value="phrases">Where the code names these words</option>
+        <option value="library">What is my … library (.docx, .xlsx, read pdf)</option>
+        <option value="usedby">Who depends on it (repository or package)</option>
+      </select>
+      <input type="search" id="cq" placeholder="e.g. ConvertPressure, or UnitCatalog.IsRegistered">
+      <input type="text" id="csig" class="narrow" placeholder="signature (optional), e.g. double ToPsi(double kpa)">
+      <select id="cfrom" style="max-width:100%;min-width:0"><option value="">working in: any repository</option></select>
+      <select id="cscope"><option value="">scope: default</option><option value="repo">this repo + what it references</option><option value="libraries">+ all libraries</option><option value="all">everything</option></select>
+      <button class="btn" type="submit">Ask</button>
+    </form>
+    <div class="sub" id="csub"><button data-cv="ask" class="on">Answer</button><button data-cv="repos">Repositories</button><button data-cv="drift">Package drift</button><button data-cv="broken">Broken links</button></div>
+    <div class="meta" id="cmeta">Ask before writing a helper: pick “working in” so the answer says whether the reference is already there. Code paths are shown in Explorer, never run.</div>
+    <div id="cresults"></div>
+  </section>
+
+  <section id="tab-cleanup" class="hidden">
+    <div class="meta">Click a path to open it, “show” to see it in Explorer. “recycle” sends a copy to the Windows Recycle Bin after re-checking it; nothing is ever deleted permanently from here.</div>
+    <div class="tiles" id="tiles"></div>
+    <div class="sub" id="sub">
+      <button data-v="dupes" class="on">Exact duplicates</button>
+      <button data-v="overlaps">Folder copies</button>
+      <button data-v="backup">Only on backup</button>
+      <button data-v="families">Families</button>
+      <button data-v="markings">Markings</button>
+      <button data-v="tree">Family tree</button>
+      <button data-v="leftovers">Leftover folders</button>
+      <button data-v="branches">Branches</button>
+      <button data-v="stale">Stale scratch</button>
+      <button data-v="rules">Ignore rules</button>
+    </div>
+    <div id="view"></div>
+  </section>
+
+  <section id="tab-help" class="hidden">
+    <h2>Worked examples</h2>
+    <ol>
+      <li><b>Find a file you half remember.</b> Type <code>measurment unit</code> and press Search. Typos are fine: names are split into words (at spaces, punctuation and camelCase) and matched loosely. Each result says <i>why</i> it matched. Files with the same name in several folders come back as one result with “N locations”.</li>
+      <li><b>List every file of a type.</b> Leave the name box <b>blank</b>, pick format <code>C/C++</code> (or kind <code>document</code>), and the list fills with the newest first. Use “largest first” to find the big ones and “More” to page on. Add <code>D:\Contoso-Report-Corpus</code> under “in folder” to stay inside one tree.</li>
+      <li><b>See every version of a document.</b> A result with a “versions (family)” chip has the same name with different contents somewhere. Click the chip: each version is listed newest first, with every identical copy of it.</li>
+      <li><b>Clear out a duplicate set.</b> Clean-up › Exact duplicates. Type <code>installer</code> in the name filter. In a set, the first line (“keep”) is the copy that stays. Click <i>recycle the other copies</i>, then click it again to confirm. grepo re-reads both files first, and refuses if anything changed. If you change your mind, restore the file from the Windows Recycle Bin.</li>
+      <li><b>Hide copies you mean to keep.</b> On a set, “mark OK” hides just that set. On Folder copies, “ignore folder” hides every copy under that folder. Under Ignore rules, a name pattern such as <code>*.pdb</code> hides matching files. Tick “show ignored” to see them again, and use “un-ignore” or remove the rule to undo.</li>
+    </ol>
+
+    <h2>Code examples</h2>
+    <ol>
+      <li><b>Before writing a helper.</b> Code › “Is there already… (planned name)”, type <code>IsRegistered</code>, signature <code>bool IsRegistered(string s)</code>, working in <code>D:\CalcToolkit</code>. The answer is <span class="verdict adopt">adopt</span> <code>UnitCatalog.IsRegistered</code> in MeasurementUnits, with the project reference that is already there.</li>
+      <li><b>Without a name yet.</b> “Is there already… (in words)”: <code>format value with unit</code>. It finds <code>FormatValue</code> but says <span class="verdict extend">extend</span>: it is <code>internal</code>, so make it public or wrap it rather than copy it.</li>
+      <li><b>Who calls it.</b> “Who uses it”: <code>UnitCatalog.Get</code>. C# and VB uses come from the compiler (exact); other lines are matched by name and say so.</li>
+    </ol>
+
+    <h2>Code glossary</h2>
+    <dl>
+      <dt>Repository (partition)</dt><dd>A git repository on a primary drive. Worktrees, scratch copies, backups, generated code and gitignored code are not indexed.</dd>
+      <dt>Fresh / stale</dt><dd>Fresh: indexed at the commit the repository is on now. Stale: it moved since (new commits); answers from it say so until <code>grepo code index</code> runs.</dd>
+      <dt>Adopt / extend / build</dt><dd>Adopt: the same thing exists and you can call it. Extend: something close exists (or it is not reachable as is): add to it rather than copy. Build: nothing close.</dd>
+      <dt>Reference present / needed</dt><dd>Present: your repository already references the one holding the code (project, path or package reference). Needed: the reference to add.</dd>
+      <dt>Library</dt><dd>A repository that other repositories reference.</dd>
+      <dt>Link</dt><dd>A path that a file points at: a path written in code, scripts or config, a shortcut (.lnk), an Excel external link, or a Word/PowerPoint hyperlink, linked template or object. Read only from files the catalog may read (never cloud-only, secret, restricted or scratch).</dd>
+      <dt>Link states</dt><dd><b>catalogued</b>: the target is in the catalog. <b>exists (not catalogued)</b>: it is on disk outside the registered paths. <b>broken</b>: its folder exists but the file is gone (renamed, moved or deleted: fixable). <b>not on this machine</b>: nothing of the path exists below the drive or <code>Users</code> (a document written on another computer). <b>drive not present</b>, <b>network (not checked)</b>: shares are never contacted. <b>moved (found)</b>: the target is gone but the file is found by an exact rule (the only file with that name, or the only file in the same folder with the same report number): the link still needs repointing. <b>outside the catalog (not checked)</b>: a path in code or a script outside every catalogued folder (e.g. <code>C:\inetpub</code> on a server), where grepo cannot judge it. <b>unresolved (relative)</b>: a relative path in code that matches nothing from the file or the repository root.</dd>
+      <dt>compiler / syntax</dt><dd>compiler: the exact symbol, from the C#/VB compiler (scip-dotnet). syntax: the same name, from the parser; used for other languages and where the compiler could not resolve a line.</dd>
+      <dt>Uses</dt><dd>How many repositories reference the name; widely used code ranks first.</dd>
+      <dt>Copies</dt><dd>The same definition found in several repositories (a OneDrive copy, a clone); shown once.</dd>
+    </dl>
+
+    <h2>Search glossary</h2>
+    <dl>
+      <dt>Name words</dt><dd>The file or folder name split into words; <code>ConvertPressure.cs</code> is “convert pressure cs”. A few synonyms are built in (xlsx → excel, docx → word, uom → units).</dd>
+      <dt>Kind</dt><dd>The broad type: document, spreadsheet, code, folder, binary, archive, data file, image, config, project, shortcut, database, media, other.</dd>
+      <dt>Document text</dt><dd>Search tab, “in document text”: Word, PowerPoint, PDF (with a text layer), Markdown and text files containing a phrase. The words are matched as a phrase first, then as all the words anywhere in the document; quotes, <code>or</code> and <code>-word</code> work as in web search. A new or changed document becomes searchable after the watcher's next change check.</dd>
+      <dt>Spreadsheet columns</dt><dd>Search tab, “in spreadsheet columns”: .xlsx/.xlsm and CSV files whose sheet names, column headers or named ranges contain the words. Each shows its sheets, header row, row count (≈ when estimated from the sheet's used range) and columns with inferred type (integer, number, date, text, boolean, mixed) and unit read from the header (“Pressure (psig)”). Never cell values. Legacy .xls and binary .xlsb are not read.</dd>
+      <dt>Markings</dt><dd>Clean-up › Markings, or “mark…” on any search result. Mark a <b>folder</b> and everything inside carries it; a file inside can be marked differently (the nearest marking wins). <b>master</b>: the copies that count, listed first in duplicates and never recycled; a newer, different copy of a master saved elsewhere is listed so you can move it in or discard it. <b>active, draft, final, archived, superseded</b>: archived and superseded rank lower and agents are told not to build on them. <b>delete</b>: sends the folder or file to the Recycle Bin now, after checks (never a master, never git-tracked files; asks again, with the lists, when files link to it or use its code, which would break, or when it is the only link to other files, which would be orphaned). “links…” on a search result shows both directions for any file or folder. Every marking keeps its history; undo is one click.</dd>
+      <dt>Family tree</dt><dd>Clean-up › Family tree, or “family tree…” in a file's links. Everything that depends on what you pick (files linking to it, projects referencing it, projects in other repositories using its code), and what depends on those, each shown once. Its own dependents show first; “▸ N that depend on it” opens the next level, and “tick it with everything below” takes a whole branch. The preview counts folded levels too and offers “show in tree”. Tick what goes; the preview lists every dependency the rest would lose, and recycling waits until there are none or you accept them. One batch per recycle, on the undo list below it: “undo” puts the whole batch back from the Recycle Bin. Files tracked in git are listed as a git plan, never recycled.</dd>
+      <dt>Leftover folders</dt><dd>Clean-up › Leftover folders: scratch areas, run copies, old / backup / “Copy of” folders and folders an agent marked with a <code>.grepo-scratch</code> file (lines <code>owner:</code>, <code>purpose:</code>, <code>delete after: 2026-12-15</code>). <b>recycle</b>: nothing unique, nothing points into it, quiet for a week (or its owner's date passed). <b>review</b>: files that exist nowhere else (listed), a repository inside, or another session's working area. <b>keep</b>: something points into it, in use, or kept by its owner.</dd>
+      <dt>Branches</dt><dd>Clean-up › Branches: per repository, <b>risk</b> = commits that exist only on this machine (push them); <b>review</b> = pushed but not merged (land it or delete it on purpose); <b>tidy</b> = fully merged, safe to delete. grepo only recommends; it never deletes, pushes or merges.</dd>
+      <dt>Note</dt><dd>The grey line under a result: what the file is. For code, its own doc comment (first sentence) and what it defines (“class UnitCatalog (14 members)”); for other files, what and where, and how many files link to it. Built from the file, no AI model.</dd>
+      <dt>Restricted</dt><dd>A handling marking, not a lock: NDA, confidential, proprietary (suggested from names, so it can be wrong), or a secrets file (<code>.env</code>, <code>*.pfx</code>, <code>appsettings.Production*</code>: never opened), or set by a <code>.grepo-restricted</code> file in a folder (its first line is the marking, e.g. <code>NDA; party: Company X; until: 2027-12-31</code>). You and agents can read it; anything derived from it is under the same restriction. Put a deep dive on a restricted file in a folder with that marker and it is labelled too.</dd>
+      <dt>Format</dt><dd>The specific type within a kind, from the extension: C#, C/C++, Python, PDF, Word, Excel… The format list shows only the formats of the chosen kind, with the extensions found under each (Document: PDF .pdf, Word .docx .doc…).</dd>
+      <dt>Layer: full</dt><dd>Indexed normally.</dd>
+      <dt>Layer: metadata</dt><dd>Name, size and dates only, never read: files over 200 MB, archives, model files, cloud-only files, secrets, and <code>bin</code> folders outside code projects.</dd>
+      <dt>Layer: provisional</dt><dd>Inside a scratch folder (<code>scratch</code>, <code>worktree-snapshots</code>, or a <code>scratch:</code> name in <code>local-rules.txt</code>): work in progress that may be thrown away.</dd>
+      <dt>Local-only</dt><dd>Inside a git repository folder but ignored by its <code>.gitignore</code>: on this machine only, not in the repository.</dd>
+      <dt>Cloud-only</dt><dd>A OneDrive placeholder whose content is online. grepo never opens these, so they are never downloaded by accident.</dd>
+      <dt>Locations</dt><dd>How many entries share the name. The one shown is the primary copy: not scratch, then most recently changed.</dd>
+      <dt>Versions (family)</dt><dd>Same name, different content. Versions are never merged.</dd>
+    </dl>
+
+    <h2>Clean-up glossary</h2>
+    <dl>
+      <dt>Fingerprint</dt><dd>A SHA-256 of a file’s content, used to prove two files identical. Computed only where two files have the same size, at low priority. Never computed for cloud-only files or secrets.</dd>
+      <dt>Exact duplicate</dt><dd>The same fingerprint in two or more places on your primary drives. Copies in scratch folders and on backup drives are not counted.</dd>
+      <dt>keep</dt><dd>The copy that stays: one inside a git repository first, then the most recently changed, then the shortest path.</dd>
+      <dt>Reclaimable</dt><dd>(copies − 1) × size: the space freed if only the keep copy stays.</dd>
+      <dt>Build output</dt><dd>Gitignored compiled files (<code>.dll</code>, <code>.exe</code>, <code>.pdb</code>, <code>.so</code>, <code>.dylib</code>…), and anything in a gitignored <code>publish</code> or <code>runtimes</code> folder. They are rebuilt on demand, so they are hidden by default; tick “show build output” to see them.</dd>
+      <dt>Ignored</dt><dd>Duplicates you have said are intended: one set (“mark OK”), a folder, or a name pattern. A set is hidden once fewer than two copies are left that are not ignored. Ignoring never changes a file.</dd>
+      <dt>Recycle</dt><dd>Sends a copy to the Windows Recycle Bin, after checking that:
+        <ul>
+          <li>the copy is still the size and date the catalog holds;</li>
+          <li>its full content matches;</li>
+          <li>another copy outside your selection exists and matches too, so the last copy can never go;</li>
+          <li>it is not tracked in a git repository (use git for those);</li>
+          <li>it fits in that drive’s Recycle Bin.</li>
+        </ul>
+        Every attempt is logged.</dd>
+      <dt>Folder copies</dt><dd>Two folders holding the same files, named at the level where their paths part (<code>Tool</code> vs <code>Tool - Copy</code>). “Covered” is the share of each folder’s files that have a copy on the other side.</dd>
+      <dt>Primary / backup drive</dt><dd>Primary drives (C:, D:) hold your working files. A backup drive (F:, a copy of C:) is read to find what C: or D: no longer has, and is never shown as the place to keep.</dd>
+      <dt>Only on backup</dt><dd>Content on a backup drive that is found on no primary drive.</dd>
+      <dt>Unverified</dt><dd>On a backup drive: a primary file has the same size but could not be read to compare (often cloud-only), so the backup copy may or may not be unique.</dd>
+      <dt>At original</dt><dd>On a backup drive: the file is still at its original C: path, outside the folders grepo covers. It is not lost.</dd>
+      <dt>Stale scratch</dt><dd>A scratch folder with nothing changed in 30 days. It drops out of default search; keep what matters and delete the rest.</dd>
+      <dt>Promoted scratch</dt><dd>A scratch file whose content also exists outside scratch: hidden from search, because the real copy is found instead.</dd>
+      <dt><code>.grepoignore</code></dt><dd>An empty file of this name in a folder makes grepo skip that folder entirely.</dd>
+    </dl>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+// Thin client: renders what the API returns; no logic of its own (spec 3b ruling 4). Every safety check is on the server.
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const size = b => b >= 1e12 ? (b/1e12).toFixed(2)+" TB" : b >= 1e9 ? (b/1e9).toFixed(1)+" GB" : b >= 1e6 ? (b/1e6).toFixed(1)+" MB" : b >= 1e3 ? (b/1e3).toFixed(0)+" KB" : b+" B";
+const num = n => Number(n).toLocaleString();
+const day = d => new Date(d).toLocaleDateString();
+const get = async url => { const r = await fetch(url); if (!r.ok) throw new Error(r.status + " " + url); return r.json(); };
+const post = async (url, body) => {
+  const r = await fetch(url, { method: "POST", headers: { "X-Grepo": "1", ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || ("request failed (" + r.status + ")"));
+  return j;
+};
+
+// A path: click opens it (folders in Explorer, documents in their app); "show" reveals it in Explorer.
+const P = path => `<a class="p" data-open="${esc(path)}">${esc(path)}</a><a class="reveal" data-reveal="${esc(path)}" title="Show in Explorer">show</a>`;
+function toast(t, ms = 3500) { const e = $("toast"); e.textContent = t; e.style.display = "block"; clearTimeout(toast.h); toast.h = setTimeout(() => e.style.display = "none", ms); }
+document.addEventListener("click", async e => {
+  const a = e.target.closest("[data-open],[data-reveal]");
+  if (!a) return;
+  e.preventDefault();
+  const path = a.dataset.open ?? a.dataset.reveal, mode = a.dataset.open ? "open" : "reveal";
+  try { const j = await post(`/api/open?path=${encodeURIComponent(path)}&mode=${mode}`); toast(j.mode === "reveal" ? "Shown in Explorer" : "Opened"); }
+  catch (err) { toast(err.message); }
+});
+
+// Two-click confirm for anything that acts: the first click arms the link for 4 s, the second runs it.
+function armed(a) {
+  if (a.classList.contains("armed")) { a.classList.remove("armed"); a.textContent = a.dataset.label; return true; }
+  a.dataset.label = a.textContent; a.classList.add("armed"); a.textContent = "click again to confirm";
+  setTimeout(() => { if (a.classList.contains("armed")) { a.classList.remove("armed"); a.textContent = a.dataset.label; } }, 4000);
+  return false;
+}
+
+// ---------- tabs ----------
+document.querySelectorAll("nav.tabs button").forEach(b => b.addEventListener("click", () => {
+  document.querySelectorAll("nav.tabs button").forEach(x => x.classList.toggle("on", x === b));
+  for (const t of ["search","code","cleanup","help"]) $("tab-" + t).classList.toggle("hidden", b.dataset.tab !== t);
+  if (b.dataset.tab === "cleanup" && !loadCleanup.done) loadCleanup();
+  if (b.dataset.tab === "code" && !loadCode.done) loadCode();
+}));
+
+// ---------- search ----------
+async function loadFacets() {
+  const f = await get("/api/facets");
+  for (const key of ["kind","layer"])
+    for (const o of f[key]) $(key).insertAdjacentHTML("beforeend", `<option value="${esc(o.value)}">${esc(o.value)} (${num(o.count)})</option>`);
+  formats = f.format;
+  fillFormats();
+  const s = await get("/api/status");
+  const prim = s.roots.filter(r => r.role === "primary"), bk = s.roots.filter(r => r.role === "backup");
+  $("status").textContent = `${num(prim.reduce((a, r) => a + r.entries, 0))} entries in ${prim.length} roots` +
+    (bk.length ? ` · backup: ${num(bk.reduce((a, r) => a + r.entries, 0))}` : "");
+}
+
+// Format list follows the kind: "document" offers PDF, Text, Word, Markdown... with the extensions found under each;
+// a format of another kind is never offered (C# is not a document). Any kind: every format, commonest first.
+let formats = [];
+function fillFormats() {
+  const kind = $("kind").value, sel = $("format"), was = sel.value;
+  const list = formats.filter(o => !kind || o.kind === kind);
+  const exts = o => o.exts.length === 1 && o.exts[0].slice(1) === o.value ? "" :
+    " " + o.exts.slice(0, 5).join(" ") + (o.exts.length > 5 ? " …" : "");
+  sel.innerHTML = `<option value="">any format</option>` + list.map(o =>
+    `<option value="${esc(o.value)}" title="${esc(o.exts.join(" "))}">${esc(o.value)}${esc(exts(o))} (${num(o.count)})</option>`).join("");
+  sel.value = list.some(o => o.value === was) ? was : "";
+}
+
+const hitHtml = h => `
+    <div class="hit">
+      <div class="name">${esc(h.name)}</div>
+      ${h.note ? `<div class="note">${esc(h.note)}</div>` : ""}
+      <div class="path">${P(h.path)}</div>
+      <div class="chips">
+        <span class="chip">${esc(h.kind)}${h.format ? " · " + esc(h.format) : ""}</span>
+        ${h.kind !== "folder" ? `<span class="chip">${size(h.size)}</span>` : ""}
+        <span class="chip">${day(h.mtime)}</span>
+        ${h.layer !== "full" ? `<span class="chip">${esc(h.layer)}</span>` : ""}
+        ${h.locations > 1 ? `<span class="chip">${h.locations} locations</span>` : ""}
+        ${h.contents > 1 ? `<a class="chip" href="#" data-family="${esc(h.name)}">${h.contents} versions (family)</a>` : ""}
+        ${h.restricted ? `<span class="chip warn">restricted? ${esc(h.restricted)}</span>` : ""}
+        ${h.master ? `<span class="chip">master</span>` : ""}${h.status ? `<span class="chip ${["archived","superseded"].includes(h.status) ? "warn" : ""}">${esc(h.status)}</span>` : ""}
+        <a class="act" data-mark-path="${esc(h.path)}" title="Mark this file or its folder">mark…</a>
+        <a class="act" data-links-path="${esc(h.path)}" title="What links to it, and what it links to">links…</a>
+        ${h.cloudOnly ? `<span class="chip">cloud-only</span>` : ""}
+        ${h.localOnly ? `<span class="chip">local-only (gitignored)</span>` : ""}
+      </div>
+      <div class="why">why: ${esc(h.match)}</div>
+    </div>`;
+
+const PAGE = 50;
+let sOffset = 0, sParams = null;
+async function search(e) {
+  e?.preventDefault();
+  if ($("smode").value === "text") return searchText();
+  if ($("smode").value === "columns") return searchColumns();
+  const p = new URLSearchParams({ q: $("q").value.trim(), limit: PAGE });
+  for (const k of ["kind","format","layer","restricted","root","sort"]) if ($(k).value.trim()) p.set(k, $(k).value.trim());
+  const browse = !p.get("q");
+  if (browse && !["kind","format","layer","restricted","root"].some(k => p.get(k)))
+    $("meta").textContent = "Listing everything, newest first. Pick a kind or format to narrow it.";
+  sParams = p; sOffset = 0; sSeq++;
+  $("results").innerHTML = "";
+  await page(browse);
+}
+let sSeq = 0;
+async function page(browse) {
+  const seq = sSeq;
+  const p = new URLSearchParams(sParams); p.set("offset", sOffset);
+  const r = await get("/api/search?" + p);
+  if (seq !== sSeq) return;                       // a newer search started meanwhile: drop this answer
+  sOffset += r.count;
+  $("meta").textContent = browse
+    ? `${num(sOffset)} names shown (filters only; files sharing a name are grouped) · ${r.ms} ms`
+    : `${r.count} results in ${r.ms} ms`;
+  $("results").insertAdjacentHTML("beforeend", r.results.map(hitHtml).join(""));
+  $("smorewrap").classList.toggle("hidden", !browse || r.count < PAGE);
+}
+$("smore").onclick = () => page(true);
+$("f").addEventListener("submit", search);
+// Document text (phase 5): phrase search inside Word, PowerPoint, PDF, Markdown and text files.
+const snippet = s => esc(s || "").replace(/&lt;b&gt;/g, "<b>").replace(/&lt;\/b&gt;/g, "</b>");   // only the match marks survive
+const docHit = h => `
+    <div class="hit">
+      <div class="name">${esc(h.path.split("\\").pop())}</div>
+      ${h.title && !h.path.split("\\").pop().toLowerCase().startsWith(h.title.toLowerCase().slice(0, 20)) ? `<div class="note">title in the file: ${esc(h.title)}</div>` : ""}
+      <div class="path">${P(h.path)}</div>
+      ${h.snippet ? `<div class="snip">…${snippet(h.snippet)}…</div>` : ""}
+      <div class="chips">
+        ${h.format ? `<span class="chip">${esc(h.format)}</span>` : ""}
+        ${h.pages ? `<span class="chip">${h.pages} pages</span>` : ""}
+        ${h.sameText ? `<span class="chip">same text in ${h.sameText} other file${h.sameText > 1 ? "s" : ""}</span>` : ""}
+        ${h.restricted ? `<span class="chip warn">restricted: ${esc(h.restricted)}</span>` : ""}
+      </div>
+      ${h.headings?.length ? `<div class="note">headings: ${esc(h.headings.join(" · "))}</div>` : ""}
+      <div class="why">why: ${esc(h.match)}</div>
+    </div>`;
+async function searchText() {
+  const q = $("q").value.trim();
+  $("smorewrap").classList.add("hidden");
+  if (!q) { $("results").innerHTML = ""; $("meta").textContent = "Type a phrase to find in documents, e.g. cathodic protection criteria. Quotes, or, -word work as in web search."; return; }
+  const p = new URLSearchParams({ q, limit: 30 });
+  if ($("root").value.trim()) p.set("under", $("root").value.trim());
+  const seq = ++sSeq;
+  $("meta").textContent = "searching document text…";
+  const r = await get("/api/docs?" + p);
+  if (seq !== sSeq) return;
+  $("meta").textContent = `${r.results.length} documents in ${r.ms} ms · the phrase first, then all the words anywhere`;
+  $("results").innerHTML = r.results.map(docHit).join("") || `<div class="meta">No document contains that. Documents are read in the background; a new one is searchable after the next change check.</div>`;
+}
+// Spreadsheet profiles (phase 5, 4d): sheets, columns with type and unit, rows; never cell values.
+const colChip = c => `<span class="chip" title="${esc(c.type)}${c.filled ? ", " + c.filled + " filled" : ""}${c.from ? ", " + day(c.from) + " to " + day(c.to) : ""}">${esc(c.name)} · ${esc(c.type)}${c.unit ? " · " + esc(c.unit) : ""}</span>`;
+const dataHit = h => `
+    <div class="hit">
+      <div class="name">${esc(h.path.split("\\").pop())}</div>
+      <div class="path">${P(h.path)}</div>
+      ${h.summary ? `<div class="note">${esc(h.summary)}</div>` : ""}
+      ${h.sheets.slice(0, 6).map(s => `<div class="note">${s.name ? "sheet <b>" + esc(s.name) + "</b> · " : ""}${num(s.rows)}${s.rowsEstimated ? "≈" : ""} rows${s.headerRow ? " · header row " + s.headerRow : ""}</div>
+        <div class="chips">${s.columns.slice(0, 24).map(colChip).join("")}${s.columns.length > 24 ? `<span class="chip">+${s.columns.length - 24} more</span>` : ""}</div>`).join("")}
+      ${h.sheets.length > 6 ? `<div class="note">+${h.sheets.length - 6} more sheets</div>` : ""}
+      ${h.restricted ? `<div class="chips"><span class="chip warn">restricted: ${esc(h.restricted)}</span></div>` : ""}
+      <div class="why">why: ${esc(h.match)}</div>
+    </div>`;
+async function searchColumns() {
+  const q = $("q").value.trim();
+  $("smorewrap").classList.add("hidden");
+  if (!q) { $("results").innerHTML = ""; $("meta").textContent = "Type column, unit or sheet words, e.g. wall thickness, psig, burst pressure."; return; }
+  const p = new URLSearchParams({ q, limit: 30 });
+  if ($("root").value.trim()) p.set("under", $("root").value.trim());
+  const seq = ++sSeq;
+  const r = await get("/api/data?" + p);
+  if (seq !== sSeq) return;
+  $("meta").textContent = `${r.results.length} spreadsheets in ${r.ms} ms · profiles only, never cell values`;
+  $("results").innerHTML = r.results.map(dataHit).join("") || `<div class="meta">No spreadsheet or CSV has such a column or sheet.</div>`;
+}
+$("smode").addEventListener("change", () => {
+  const text = $("smode").value !== "names";
+  for (const k of ["kind","format","layer","restricted","sort"]) $(k).classList.toggle("hidden", text);
+  $("q").placeholder = { text: "A phrase in the document, e.g. cathodic protection criteria", columns: "Column, unit or sheet words, e.g. wall thickness psig", names: "Name words (typos OK), or leave blank to list by filters…" }[$("smode").value];
+  search();
+});
+$("kind").addEventListener("change", fillFormats);   // before search: a format of another kind is cleared first
+for (const k of ["kind","format","layer","restricted","sort"]) $(k).addEventListener("change", search);
+
+// ---------- code ----------
+let cRepos = [], cSeq = 0;
+async function loadCode() {
+  loadCode.done = true;
+  cRepos = await get("/api/code/status");
+  for (const r of cRepos) $("cfrom").insertAdjacentHTML("beforeend", `<option value="${esc(r.path)}">working in: ${esc(r.path)}</option>`);
+  cmodeChanged();
+}
+function cmodeChanged() {
+  const m = $("cmode").value;
+  $("csig").classList.toggle("hidden", m !== "similar");
+  $("cq").placeholder = { similar: "planned name, e.g. ConvertPressure", need: "capability in words, e.g. read a docx table", find: "name or partial name (typos OK)",
+    members: "type, e.g. UnitCatalog", refs: "symbol, e.g. UnitCatalog.IsRegistered", tests: "symbol, e.g. Pressure.Parse", phrases: "request text",
+    library: ".docx, .xlsx, .pdf, or e.g. read pdf text", usedby: "a repository folder (D:\\MeasurementUnits) or a package (ClosedXML)" }[m];
+}
+$("cmode").addEventListener("change", cmodeChanged);
+const loc = h => `${P(h.path)}<span class="chip">line ${h.line}</span>`;
+const codeHit = h => `
+  <div class="hit">
+    <div>${h.verdict ? `<span class="verdict ${esc(h.verdict)}">${esc(h.verdict)}</span> ` : ""}<span class="name">${h.container ? esc(h.container) + "." : ""}${esc(h.symbol)}</span>
+      <span class="chip">${esc(h.kind)} · ${esc(h.lang)}</span></div>
+    ${h.signature ? `<div class="sig">${esc(h.signature)}</div>` : ""}
+    ${h.note ? `<div class="note" title="what this file is: its doc comment and what it defines">${esc(h.note)}</div>` : ""}
+    <div class="path">${loc(h)}</div>
+    <div class="chips">
+      <span class="chip">${esc(h.repo)}</span>
+      ${h.stale ? `<span class="chip warn">stale: repository moved</span>` : ""}
+      ${h.uses ? `<span class="chip">used in ${h.uses} repo${h.uses > 1 ? "s" : ""}</span>` : ""}
+      ${h.copies > 1 ? `<span class="chip">${h.copies} copies</span>` : ""}
+      ${h.test ? `<span class="chip">test code</span>` : ""}
+      ${h.restricted ? `<span class="chip warn">restricted? ${esc(h.restricted)}</span>` : ""}
+    </div>
+    <div class="why">why: ${esc(h.match)}${h.reference ? ` · reference ${esc(h.reference)}` : ""}</div>
+  </div>`;
+function refsHtml(a) {
+  const groups = {};
+  for (const r of a.references) (groups[r.repo] ??= []).push(r);
+  return `<div class="answer">${num(a.total)} uses of <b>${esc(a.symbol)}</b> · ${esc(a.precision)}${a.note ? ` · ${esc(a.note)}` : ""}</div>` +
+    (a.definitions.length ? `<div class="meta">defined at</div>` + a.definitions.map(codeHit).join("") : "") +
+    Object.entries(groups).map(([repo, rs]) => `<h3 class="repo">${esc(repo)} (${a.byRepo[repo] ?? rs.length})</h3>` +
+      rs.map(r => `<div class="refrow"><div class="path">${P(r.path)}<span class="chip">line ${r.line}</span>${r.in ? ` <span class="chip">in ${esc(r.in)}</span>` : ""}${r.of ? ` <span class="chip">${esc(r.of)}</span>` : ""}${r.test ? ` <span class="chip">test</span>` : ""}</div>
+        <span class="chip ${r.precision === "compiler" ? "ok" : ""}">${esc(r.precision)}</span></div>`).join("")).join("") +
+    (a.references.length < a.total ? `<div class="meta">showing ${a.references.length} of ${num(a.total)}</div>` : "");
+}
+async function ask(e) {
+  e?.preventDefault();
+  document.querySelectorAll("#csub button").forEach(x => x.classList.toggle("on", x.dataset.cv === "ask"));
+  const m = $("cmode").value, q = $("cq").value.trim();
+  if (!q) { $("cmeta").textContent = "Type a name, a symbol or words first."; return; }
+  const p = new URLSearchParams();
+  if ($("cfrom").value) p.set("from", $("cfrom").value);
+  if ($("cscope").value) p.set("scope", $("cscope").value);
+  const seq = ++cSeq, t0 = performance.now();
+  $("cmeta").textContent = "asking…";
+  try {
+    let html;
+    if (m === "similar" || m === "need") {
+      p.set(m === "need" ? "need" : "name", q);
+      if (m === "similar" && $("csig").value.trim()) p.set("signature", $("csig").value.trim());
+      const a = await get("/api/code/similar?" + p);
+      html = `<div class="answer"><span class="verdict ${esc(a.verdict)}">${esc(a.verdict)}</span> ${esc(a.why)}</div>` + a.candidates.map(codeHit).join("");
+    } else if (m === "find") { p.set("name", q); html = (await get("/api/code/find?" + p)).map(codeHit).join(""); }
+    else if (m === "members") { p.set("type", q); html = (await get("/api/code/members?" + p)).map(codeHit).join(""); }
+    else if (m === "phrases") { p.set("text", q); html = (await get("/api/code/phrases?" + p)).map(codeHit).join(""); }
+    else if (m === "library") html = libraryHtml(await get("/api/code/library?q=" + encodeURIComponent(q)));
+    else if (m === "usedby") html = usedByHtml(await get("/api/code/usedby?target=" + encodeURIComponent(q)));
+    else { p.set("symbol", q); if (m === "tests") p.set("tests", "1"); html = refsHtml(await get("/api/code/refs?" + p)); }
+    if (seq !== cSeq) return;
+    $("cresults").innerHTML = html || `<div class="meta">nothing found</div>`;
+    $("cmeta").textContent = `${Math.round(performance.now() - t0)} ms`;
+  } catch (err) { if (seq === cSeq) { $("cresults").innerHTML = ""; $("cmeta").textContent = err.message; } }
+}
+$("cf").addEventListener("submit", ask);
+const vers = r => [r.requested?.length ? "requested " + r.requested.join(", ") : "", r.resolved?.length ? "resolved " + r.resolved.join(", ") : ""].filter(Boolean).join(" · ");
+function libraryHtml(list) {
+  const on = list.filter(a => a.onDrive), off = list.filter(a => !a.onDrive);
+  return (on.length ? "" : `<div class="answer">No library for this on the drive yet.</div>`) + on.map(a => `
+    <div class="hit"><div><span class="name">${esc(a.package)}</span> <span class="chip">${esc(a.ecosystem)}</span> <span class="chip">${esc(a.format)}</span> <span class="chip">${esc(a.role)}</span> <span class="chip">${esc(a.license)}</span></div>
+    ${a.repos.map(r => `<div class="panel"><div class="path">${P(r.repo)}</div>
+      <div class="chips">${vers(r) ? `<span class="chip">${esc(vers(r))}</span>` : ""}<span class="chip">${r.filesImporting} files use it</span>
+        ${r.wrappers.length ? `<span class="chip ok">your wrappers: ${esc(r.wrappers.join(", "))}</span>` : ""}</div>
+      ${r.entryPoints.map(e => `<div class="path">${P(e.path)}<span class="chip">line ${e.line}</span></div>`).join("")}
+      <div class="why">${esc(r.evidence)}</div></div>`).join("")}</div>`).join("") +
+    (off.length ? `<div class="meta">Not on the drive yet (licences as recorded; check before adopting):</div>` +
+      off.map(a => `<div class="refrow"><div>${esc(a.package)} <span class="chip">${esc(a.ecosystem)}</span> ${esc(a.role)}</div><span class="chip">${esc(a.license)}</span></div>`).join("") : "");
+}
+function usedByHtml(a) {
+  return `<div class="answer">${esc(a.target)}${a.note ? " · " + esc(a.note) : ""}</div>` +
+    a.repositories.map(e => `<div class="refrow"><div class="path">${P(e.from)} <span class="chip">${esc(e.kind)}</span>${e.version ? ` <span class="chip">${esc(e.version)}</span>` : ""}<div class="why">${esc(e.evidence)}:${e.line}</div></div></div>`).join("") +
+    a.packages.map(u => `<div class="refrow"><div class="path">${P(u.repo)} <span class="chip">${esc(u.name)}</span> <span class="chip">${esc([u.requested ? "requested " + u.requested : "", u.resolved ? "resolved " + u.resolved : ""].filter(Boolean).join(" · ") || "version unknown")}</span><div class="why">${esc(u.source)}: ${esc(u.file)}:${u.line}</div></div></div>`).join("") +
+    linksHtml(a.links || [], "Links pointing here");
+}
+// both directions (owner 2026-11-30): what links to it breaks if it goes; what only it links to is orphaned
+function linkViewHtml(v) {
+  const brk = v.linkedFrom.length + v.codeUsers.length, orph = v.onlyLinkedFromHere.length;
+  const fam = `<a class="act" data-tree="${esc(v.path)}">family tree…</a>`;
+  const head = fam + (brk || orph ? `<div class="why warn">If it goes: ${[brk ? `${brk} link${brk === 1 ? "" : "s"} to it would break` : "", orph ? `${orph} file${orph === 1 ? "" : "s"} only it links to would be orphaned` : ""].filter(Boolean).join("; ")}</div>`
+    : `<div class="why">Nothing links to it, and nothing would be orphaned.</div>`);
+  const users = v.codeUsers.map(u => `<div class="refrow"><div class="path">${P(u.from)} <span class="chip">${esc(u.kind)}</span><div class="why">uses code in ${esc(u.to)} · ${esc(u.evidence)}:${u.line}</div></div></div>`).join("");
+  const only = new Set(v.onlyLinkedFromHere.map(x => x.toLowerCase()));
+  const to = v.linksTo.map(l => `<div class="refrow"><div class="path">${P(l.target)} <span class="chip">${esc(l.kind)}</span> <span class="chip ${linkState(l.state)}">${esc(l.state)}</span>${only.has(l.target.toLowerCase()) ? ` <span class="chip warn">only linked from here</span>` : ""}<div class="why">from ${esc(l.source)}${l.line ? ":" + l.line : ""}</div></div></div>`).join("");
+  return head + (users ? `<div class="meta">Repositories using its code: ${v.codeUsers.length}</div>` + users : "")
+    + linksHtml(v.linkedFrom, "Linked from (would break)")
+    + (to ? `<div class="meta">Links to: ${v.linksTo.length}</div>` + to : "");
+}
+const linkState = st => st === "catalogued" ? "ok" : st === "broken" ? "warn" : "";
+function linksHtml(list, title) {
+  if (!list.length) return "";
+  return `<div class="meta">${title} (code, shortcuts, Office files): ${list.length}</div>` +
+    list.map(l => `<div class="refrow"><div class="path">${P(l.source)}${l.line ? `<span class="chip">line ${l.line}</span>` : ""} <span class="chip">${esc(l.kind)}</span>
+      <span class="chip ${linkState(l.state)}">${esc(l.state)}</span><div class="why">→ ${esc(l.target)}${l.found ? `<br>found at ${P(l.found)} (repoint the link)` : ""}</div></div></div>`).join("");
+}
+function driftHtml(list) {
+  return `<table><tr><th>Package</th><th>Versions in use</th><th class="n">Repos</th></tr>` + list.map(d => `<tr><td>${esc(d.package)} <span class="chip">${esc(d.ecosystem)}</span></td>
+    <td>${Object.entries(d.versions).map(([v, rs]) => `<div><b>${esc(v)}</b> <span class="why">${esc(rs.join(", "))}</span></div>`).join("")}</td><td class="n">${d.repos}</td></tr>`).join("") + `</table>`;
+}
+function reposHtml() {
+  return `<table><tr><th>Repository</th><th>State</th><th>C#/VB exact</th><th class="n">Files</th><th class="n">Symbols</th><th>Library</th></tr>` +
+    cRepos.map(r => `<tr><td class="path">${P(r.path)}${r.branch ? ` <span class="chip">${esc(r.branch)}</span>` : ""}</td>
+      <td><span class="chip ${r.state === "fresh" ? "ok" : "warn"}">${esc(r.state)}</span></td>
+      <td>${r.precise ? `<span class="chip ${r.precise === "fresh" ? "ok" : "warn"}">${esc(r.precise)}</span>` : ""} <span class="why">${esc(r.preciseNote ?? "")}</span></td>
+      <td class="n">${num(r.files)}</td><td class="n">${num(r.symbols)}</td>
+      <td>${r.library ? `used by ${r.usedBy}` : ""}</td></tr>`).join("") + `</table>`;
+}
+document.querySelectorAll("#csub button").forEach(b => b.addEventListener("click", async () => {
+  document.querySelectorAll("#csub button").forEach(x => x.classList.toggle("on", x === b));
+  if (b.dataset.cv === "repos") { cRepos = await get("/api/code/status"); $("cresults").innerHTML = reposHtml(); $("cmeta").textContent = `${cRepos.length} repositories`; }
+  else if (b.dataset.cv === "broken") { const l = await get("/api/links?broken=1&limit=500"); $("cresults").innerHTML = linksHtml(l, "Links to paths that no longer exist") || `<div class="answer">No broken links.</div>`; $("cmeta").textContent = `${l.length} broken links${l.length === 500 ? " (first 500)" : ""}`; }
+  else if (b.dataset.cv === "drift") { const d = await get("/api/code/drift"); $("cresults").innerHTML = driftHtml(d); $("cmeta").textContent = `${d.length} packages used at more than one version`; }
+  else ask();
+}));
+
+// ---------- clean-up ----------
+let view = "dupes", dupOffset = 0, rules = [];
+async function loadCleanup() {
+  loadCleanup.done = true;
+  $("tiles").innerHTML = `<div class="tile"><div class="l">loading summary…</div></div>`;
+  loadRules();
+  show(view);                                   // the list loads alongside the (slower) summary
+  const s = await get("/api/cleanup");
+  const ob = s.onlyOnBackup || {}, t = k => ob[k] || [0, 0];
+  $("tiles").innerHTML = [
+    [size(s.duplicates.reclaimBytes), `reclaimable in ${num(s.duplicates.groups)} duplicate sets (${num(s.duplicates.files)} files)` +
+      (s.duplicates.hiddenGroups ? `; ${num(s.duplicates.hiddenGroups)} more sets are build output or ignored` : "")],
+    [num(t("only")[0]), `files only on backup (${size(t("only")[1])})`],
+    [num(t("at-original")[0]), `on backup, still at the original C: path, outside the roots`],
+    [num(s.families), "families (same name, different content)"],
+    [num(s.staleScratch.folders), `stale scratch folders (${size(s.staleScratch.bytes)})`],
+    [num(s.fingerprints.hashed), `files fingerprinted${s.fingerprints.errors ? `, ${num(s.fingerprints.errors)} unreadable` : ""}`],
+  ].map(([v, l]) => `<div class="tile"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`).join("");
+}
+async function loadRules() { rules = await get("/api/ignores"); }
+document.querySelectorAll("#sub button").forEach(b => b.addEventListener("click", () => show(b.dataset.v)));
+
+const dupFilters = { name: "", kind: "", under: "", min: "", build: false, ignored: false };
+async function show(v, arg) {
+  view = v;
+  document.querySelectorAll("#sub button").forEach(x => x.classList.toggle("on", x.dataset.v === v));
+  const el = $("view");
+  el.innerHTML = `<div class="meta">loading…</div>`;
+  if (v === "dupes") {
+    const f = dupFilters;
+    el.innerHTML = `<div class="filters" id="dfilt">
+        <input type="search" id="dname" class="narrow" placeholder="name contains…" value="${esc(f.name)}">
+        <select id="dkind">${["", "document","spreadsheet","archive","binary","code","database","media","image","data file","other"].map(k => `<option value="${k}" ${k === f.kind ? "selected" : ""}>${k || "any kind"}</option>`).join("")}</select>
+        <input type="text" id="dunder" class="narrow" placeholder="in folder…" value="${esc(f.under)}">
+        <select id="dmin">${[["", "any size"], ["1000000", "≥ 1 MB"], ["10000000", "≥ 10 MB"], ["100000000", "≥ 100 MB"], ["1000000000", "≥ 1 GB"]].map(([val, l]) => `<option value="${val}" ${val === f.min ? "selected" : ""}>${l}</option>`).join("")}</select>
+        <label class="ck"><input type="checkbox" id="dbuild" ${f.build ? "checked" : ""}> show build output</label>
+        <label class="ck"><input type="checkbox" id="dign" ${f.ignored ? "checked" : ""}> show ignored</label>
+        <button class="btn" id="dgo">Apply</button>
+      </div><div class="meta" id="dmeta"></div><div id="dlist"></div><div class="more"><button class="btn ghost" id="dmore">More</button></div>`;
+    const apply = () => { Object.assign(f, { name: $("dname").value.trim(), kind: $("dkind").value, under: $("dunder").value.trim(), min: $("dmin").value, build: $("dbuild").checked, ignored: $("dign").checked }); show("dupes"); };
+    $("dgo").onclick = apply;
+    for (const id of ["dkind","dmin","dbuild","dign"]) $(id).onchange = apply;
+    for (const id of ["dname","dunder"]) $(id).onkeydown = e => { if (e.key === "Enter") apply(); };
+    dupOffset = 0; $("dmore").onclick = moreDupes; return moreDupes();
+  }
+  if (v === "overlaps") {
+    const o = await get("/api/overlaps?limit=60");
+    el.innerHTML = `<div class="meta">Folders that hold the same files, named where the copies’ paths part. “Covered” = share of that folder’s files with a copy on the other side. Largest shared size first. Build output and ignored copies are left out; “ignore folder” marks every copy under that folder as intended.</div>
+      <table><tr><th>Folder A</th><th>Folder B</th><th>shared</th><th>A covered</th><th>B covered</th></tr>` +
+      o.map(x => `<tr><td class="path">${P(x.a)}<a class="act" data-ignore-folder="${esc(x.a)}">ignore folder</a><div>${num(x.filesA)} files, ${size(x.bytesA)}</div></td>
+        <td class="path">${P(x.b)}<a class="act" data-ignore-folder="${esc(x.b)}">ignore folder</a><div>${num(x.filesB)} files, ${size(x.bytesB)}</div></td>
+        <td class="n">${size(x.sharedBytes)}</td><td class="n">${x.coveredA}%</td><td class="n">${x.coveredB}%</td></tr>`).join("") + `</table>`;
+  }
+  if (v === "backup") {
+    const under = arg ?? "";
+    const r = await get("/api/backup-only?" + new URLSearchParams(under ? { under } : {}));
+    const crumbs = under ? `<a href="#" data-under="">all backups</a> › ${esc(under)}` : "all backup roots";
+    el.innerHTML = `<div class="meta">Files on a backup drive whose content is on no primary drive: what C: or D: no longer has. Files still at their original C: path (outside the registered roots) are left out. ${crumbs}</div>
+      <table><tr><th>folder or file</th><th>files</th><th>size</th><th></th></tr>` +
+      r.groups.map(g => `<tr><td class="path">${g.isFile ? P(g.path) : `<a href="#" data-under="${esc(g.path)}">${esc(g.path)}</a> <a class="reveal" data-reveal="${esc(g.path)}">show</a>`}</td>
+        <td class="n">${num(g.files)}</td><td class="n">${size(g.bytes)}</td><td>${g.unverified ? `<span class="chip warn" title="a same-size primary copy could not be read (e.g. cloud-only)">${num(g.unverified)} unverified</span>` : ""}</td></tr>`).join("") + `</table>`;
+  }
+  if (v === "families") {
+    const kind = arg ?? "document";
+    const r = await get("/api/families?" + new URLSearchParams({ kind, limit: 100 }));
+    el.innerHTML = `<div class="meta">Same name, different content: never merged. Kind:
+      <select id="fkind">${["document","spreadsheet","code","data file","image","config","other"].map(k => `<option ${k === kind ? "selected" : ""}>${k}</option>`).join("")}</select></div>
+      <table><tr><th>name</th><th>versions</th><th>copies</th><th>newest</th></tr>` +
+      r.map(f => `<tr><td><a href="#" data-family="${esc(f.name)}">${esc(f.name)}</a></td><td class="n">${f.contents}</td><td class="n">${f.copies}</td><td class="n">${day(f.newest)}</td></tr>`).join("") + `</table>`;
+    $("fkind").onchange = () => show("families", $("fkind").value);
+  }
+  if (v === "family") {
+    arg = arg ?? show.fam;
+    const f = await get("/api/family?name=" + encodeURIComponent(arg));
+    el.innerHTML = `<div class="name">${esc(f.name)}: ${f.contents} versions (newest first)</div>` +
+      f.members.map(m => `<div class="grp"><div class="chips"><span class="chip ${m.isNewest ? "ok" : ""}">version ${m.member}${m.isNewest ? " · newest" : ""}</span>
+        <span class="chip">${size(m.size)}</span><span class="chip">${day(m.newest)}</span>${m.verified ? "" : `<span class="chip warn" title="not fingerprinted (e.g. cloud-only)">content not verified</span>`}
+        ${m.locations.length > 1 ? `<span class="chip">${m.locations.length} identical copies</span>` : ""}</div>
+        ${m.locations.map(l => `<div class="loc path">${P(l.path)} ${l.inRepo ? `<span class="chip">in repo</span>` : ""}</div>`).join("")}</div>`).join("") +
+      (f.otherLocations.length ? `<div class="grp"><div class="meta">Also (not counted as versions)</div>${f.otherLocations.map(l => `<div class="loc path">${P(l.path)} <span class="chip">${esc(l.note)}</span></div>`).join("")}</div>` : "");
+  }
+  if (v === "tree") {
+    const start = typeof arg === "string" ? arg : "";
+    el.innerHTML = `<div class="meta">Pick a file, folder or project folder. Its family tree lists what depends on it (files that link to it, projects that reference it, projects in other repositories that use its code); “▸” opens what depends on those, and so on down, each shown once. Tick what goes (“tick it with everything below” takes a whole branch): the preview shows every dependency the rest would lose, folded levels included. Recycling runs as one batch you can undo below. Files tracked in git are never recycled here: they come back as a plan for git.</div>
+      <div class="panel filters"><input type="text" id="fpath" placeholder="a file, folder or project folder" value="${esc(start)}"><button class="btn" id="fgo">Show its family</button></div>
+      <div id="ftree"></div><div id="fprev"></div><div id="fplan"></div><h3>Undo list</h3><div id="fundo"></div>`;
+    // the exact git plan: commands in order, copyable per repository; grepo never runs them
+    const showPlan = async (paths, title) => {
+      $("fplan").innerHTML = `<div class="why">working out the git plan…</div>`;
+      try {
+        const g = await post("/api/tree/gitplan", { paths });
+        $("fplan").innerHTML = `<div class="panel"><div class="why"><b>Git plan: ${esc(title)}</b> · run these yourself, in order (grepo never runs git); then build and test before you push. <a class="act" data-fplan-close="1">close</a></div>` +
+          (g.repos.length ? g.repos.map((r, i) => `<div class="grp"><div class="path">${P(r.repo)}</div>
+            ${r.steps.length ? `<pre class="cmd" id="fcmd-${i}">${r.steps.map(s => esc(s.command)).join("\n")}</pre>
+              <a class="act" data-fcopy="fcmd-${i}">copy these ${r.steps.length} commands</a>
+              ${r.steps.map(s => `<div class="why">· ${esc(s.why)}</div>`).join("")}` : ""}
+            ${r.byHand.map(h => `<div class="why warn">by hand: ${esc(h)}</div>`).join("")}</div>`).join("") : `<div class="why">Nothing tracked in git here.</div>`) +
+          (g.notInGit.length ? `<div class="meta">Not in any repository (recycle these instead): ${g.notInGit.map(esc).join(" · ")}</div>` : "") + `</div>`;
+        $("fplan").scrollIntoView({ block: "start", behavior: "smooth" });
+      } catch (err) { $("fplan").innerHTML = ""; toast(err.message, 8000); }
+    };
+    // replacement check (step 2a, read-only): what the dependents use and whether the replacement has it
+    const showReplace = async (oldPath, newPath) => {
+      $("fplan").innerHTML = `<div class="why">checking the replacement…</div>`;
+      try {
+        const r = await get(`/api/tree/replace?${new URLSearchParams({ old: oldPath, new: newPath })}`);
+        const tone = { present: "ok", differs: "warn", moved: "warn", missing: "warn", "not indexed": "warn", ok: "ok", "missing target": "warn", "missing anchor": "warn", "anchor not checked": "" };
+        const counts = s => Object.entries(s.reduce((a, x) => (a[x.state] = (a[x.state] || 0) + 1, a), {})).map(([k, v]) => `<span class="chip ${tone[k] || ""}">${v} ${esc(k)}</span>`).join(" ");
+        const notOk = r.code.filter(x => x.state !== "present"), ok = r.code.filter(x => x.state === "present");
+        const sym = x => `<tr><td><span class="chip ${tone[x.state]}">${esc(x.state)}</span></td>
+          <td><b>${esc(x.container ? x.container + "." : "")}${esc(x.name)}</b> <span class="why">${esc(x.kind)} · ${x.uses} use${x.uses === 1 ? "" : "s"}${x.precision === "by name" ? " · by name" : ""}</span>
+            <div class="why"><code>${esc(x.oldSig || "")}</code></div>${x.newSig ? `<div class="why">new: <code>${esc(x.newSig)}</code></div>` : ""}
+            <div class="why">used at ${x.usedAt.map(esc).join(" · ")}${x.uses > x.usedAt.length ? " …" : ""}</div></td></tr>`;
+        $("fplan").innerHTML = `<div class="panel"><div class="why"><b>Replacement check</b> · read-only, nothing is changed <a class="act" data-fplan-close="1">close</a></div>
+          <div class="path">${P(r.old)}</div><div class="why">replaced by</div><div class="path">${P(r.new)}</div>
+          <div class="${r.full ? "why" : "why warn"}"><b>${esc(r.verdict)}</b></div>
+          ${r.code.length ? `<h3>Code the dependents use (${r.code.length}) ${counts(r.code)}</h3>
+            ${notOk.length ? `<table>${notOk.slice(0, 150).map(sym).join("")}</table>${notOk.length > 150 ? `<div class="why">…and ${notOk.length - 150} more (grepo tree --replace for all)</div>` : ""}` : ""}
+            ${ok.length ? `<details><summary class="why">${ok.length} present with the same signature</summary><table>${ok.slice(0, 300).map(sym).join("")}</table></details>` : ""}` : ""}
+          ${r.links.length ? `<h3>Links into it (${r.links.length}) ${counts(r.links)}</h3>` + r.links.slice(0, 100).map(l => `<div class="refrow"><div class="path">${P(l.source)} <span class="why">line ${l.line}</span>
+              <div class="why"><span class="chip ${tone[l.state]}">${esc(l.state)}</span> <code>${esc(l.literal)}</code> → <code>${esc(l.newLiteral)}</code></div></div></div>`).join("") : ""}
+          ${r.references.length ? `<h3>Project references to swap (${r.references.length})</h3><pre class="cmd" id="fcmd-repl">${r.references.flatMap(x => x.commands).map(esc).join("\n")}</pre>
+            <a class="act" data-fcopy="fcmd-repl">copy these commands</a> <span class="why">(run them yourself; then convert the code listed above and build)</span>` : ""}
+          ${r.limits.map(l => `<div class="why">· ${esc(l)}</div>`).join("")}</div>`;
+        $("fplan").scrollIntoView({ block: "start", behavior: "smooth" });
+      } catch (err) { $("fplan").innerHTML = ""; toast(err.message, 8000); }
+    };
+    $("fplan").addEventListener("click", async e => {
+      const c = e.target.closest("[data-fcopy]"), x = e.target.closest("[data-fplan-close]");
+      if (x) { e.preventDefault(); $("fplan").innerHTML = ""; }
+      if (c) {
+        e.preventDefault();
+        try { await navigator.clipboard.writeText($(c.dataset.fcopy).textContent); toast("Copied: paste into PowerShell or a command prompt"); }
+        catch { toast("Copy failed: select the commands and copy them by hand"); }
+      }
+    });
+    const showUndo = async () => {
+      const u = await get("/api/undo");
+      $("fundo").innerHTML = u.length ? `<table><tr><th>when</th><th>what</th><th class="n">items</th><th class="n">size</th><th></th></tr>` + u.map(b =>
+        `<tr><td>${new Date(b.at).toLocaleString()}</td><td>${esc(b.summary)}<div class="why">${esc(b.who)}${b.undoneAt ? ` · undone ${new Date(b.undoneAt).toLocaleString()}` : ""}</div></td><td class="n">${b.items}</td><td class="n">${size(b.bytes)}</td>
+         <td>${b.undoneAt || !b.items ? "" : `<a class="act" data-undo="${b.id}">undo</a>`}</td></tr>`).join("") + `</table>` : `<div class="why">Nothing recycled from here yet.</div>`;
+    };
+    const preview = async () => {
+      const paths = [...ticked].map(k => byPath.get(k)?.path).filter(Boolean);
+      if (!paths.length) { $("fprev").innerHTML = ""; return; }
+      const p = await post("/api/tree/preview", { paths });
+      const ok = p.breaks.length === 0;
+      $("fprev").innerHTML = `<div class="panel"><div class="${ok ? "why" : "why warn"}"><b>After this: ${ok ? "nothing that stays loses anything it depends on" : `${p.breaks.length} dependenc${p.breaks.length === 1 ? "y" : "ies"} would break`}</b></div>` +
+        p.breaks.slice(0, 40).map(b => `<div class="refrow"><div class="path">${P(b.from)}${byPath.has(lc(b.from)) && !shown(b.from) ? ` <a class="act" data-fshow="${esc(b.from)}">show in tree</a>` : ""}<div class="why">needs ${esc(b.to)}: ${esc(b.how)}</div></div></div>`).join("") +
+        (p.breaks.length > 40 ? `<div class="why">…and ${p.breaks.length - 40} more</div>` : "") +
+        (p.recycle.length ? `<div class="meta">To the Recycle Bin (${p.recycle.length}, ${size(p.bytes)}): ${p.recycle.map(esc).join(" · ")}</div>` : "") +
+        (p.withGit.length ? `<div class="meta">Tracked in git, not recycled here: ${p.withGit.map(esc).join(" · ")} <a class="act" data-fgit="ticked">git plan for ${p.withGit.length === 1 ? "it" : `these ${p.withGit.length}`}</a></div>` : "") +
+        (p.refused.length ? `<div class="meta">Refused: ${p.refused.map(esc).join(" · ")}</div>` : "") +
+        (p.recycle.length ? `${ok ? "" : `<label class="why"><input type="checkbox" id="faccept"> I accept these breaks</label> `}<a class="act danger" id="frecycle">recycle the ${p.recycle.length} ticked</a>` : "") + `</div>`;
+      if ($("frecycle")) $("frecycle").onclick = async ev => {
+        if (!ok && !$("faccept").checked) return toast("Tick “I accept these breaks”, or tick the dependents too");
+        if (!armed(ev.target)) return;
+        try {
+          const r = await post("/api/tree/recycle", { paths, acceptBreaks: !ok });
+          const done = r.items.filter(i => i.ok).length;
+          toast(`Sent ${done} to the Recycle Bin (undo below)` + (r.items.length > done ? `; ${r.items.length - done} refused` : ""), 8000);
+          $("fgo").click(); showUndo();
+        } catch (err) { toast(err.message, 8000); }
+      };
+    };
+    // the tree folds: the picked item's own dependents show; "▸ N depend on it" opens the next level. The server sends
+    // the whole tree (up to 300), so the preview counts hidden levels too and offers "show in tree" for them.
+    let T = null, form = null; const kids = new Map(), byPath = new Map(), open = new Set(), ticked = new Set();
+    const lc = s => s.toLowerCase();
+    const below = p => { const out = []; const walk = q => (kids.get(lc(q)) || []).forEach(n => { out.push(n); walk(n.path); }); walk(p); return out; };
+    const shown = p => { for (let n = byPath.get(lc(p)); n && n.parent; n = byPath.get(lc(n.parent))) if (!open.has(lc(n.parent))) return false; return true; };
+    const row = n => {
+      const ch = kids.get(lc(n.path)) || [], all = below(n.path), isOpen = open.has(lc(n.path));
+      const tickedBelow = all.filter(x => ticked.has(lc(x.path))).length, allTicked = all.length && tickedBelow === all.length;
+      return `<div class="refrow" id="fn-${esc(lc(n.path))}" style="padding-left:${n.depth * 22}px"><label>
+          <input type="checkbox" data-fp="${esc(n.path)}" ${ticked.has(lc(n.path)) ? "checked" : ""}>
+          <span class="chip">${esc(n.kind)}</span> ${P(n.path)}</label>
+          ${n.blocked ? `<span class="chip warn">${esc(n.blocked)}</span>` : ""}
+          <div class="why">${n.depth ? esc(n.via) : "the one you picked"}${n.alsoUnder.length ? ` · also depends on ${n.alsoUnder.map(x => esc(x.split("\\").pop())).join(", ")}` : ""}</div>
+          ${n.status ? `<div class="why">marked <span class="chip">${esc(n.status)}</span></div>` : ""}
+          ${(n.notes || []).map(t => `<div class="why">📝 ${esc(t)}</div>`).join("")}
+          <div class="why">
+            <a class="act" data-fform="note" data-fpath="${esc(n.path)}">note…</a>
+            <a class="act" data-fform="mark" data-fpath="${esc(n.path)}">mark…</a>
+            ${n.blocked && n.blocked.includes("git") ? `<a class="act" data-fgit="${esc(n.path)}">git plan</a>`
+              : !n.blocked ? `<a class="act danger" data-frec="${esc(n.path)}" title="ticks only this one and shows what it would break; recycle from the preview">recycle…</a>` : ""}
+            <a class="act" data-fform="replace" data-fpath="${esc(n.path)}" title="check whether another file, folder or project can replace this one (read-only)">repoint…</a>
+          </div>
+          ${form && form.key === lc(n.path) && form.what === "replace" ? `<div class="panel filters">
+            <input type="text" id="frepl" placeholder="the replacement: a file, folder or project folder" value="${esc(form.text)}">
+            <button class="btn" data-fcheck="${esc(n.path)}">Check it</button> <a class="act" data-fform-close="1">cancel</a>
+            <div class="why">Read-only: lists what the dependents use from this one and whether the replacement has it, every link that would need repointing, and the project references to swap. Nothing is changed.</div></div>`
+          : form && form.key === lc(n.path) ? `<div class="panel filters">
+            <select id="fwhat">${["note", "master", "active", "draft", "final", "archived", "superseded"].map(o => `<option ${o === form.what ? "selected" : ""}>${o}</option>`).join("")}</select>
+            <input type="text" id="ftext" placeholder="${form.what === "note" ? "the note" : "why (optional)"}" value="${esc(form.text)}" maxlength="2000">
+            <button class="btn" data-fsave="${esc(n.path)}">Save</button> <a class="act" data-fform-close="1">cancel</a>
+            <div class="why">A note or marking on a folder carries to everything inside it. Undo either one from Clean-up › Markings.</div></div>` : ""}
+          ${ch.length ? `<div class="why"><a class="act" data-fopen="${esc(n.path)}">${isOpen ? "▾ hide the" : "▸"} ${ch.length} that depend${ch.length === 1 ? "s" : ""} on it</a>${all.length > ch.length ? ` (${all.length} in all, counting further down)` : ""}${tickedBelow && !isOpen ? ` · <b>${tickedBelow} ticked below</b>` : ""}
+            <a class="act" data-fall="${esc(n.path)}">${allTicked ? "untick everything below" : "tick it with everything below"}</a></div>` : ""}
+        </div>` + (isOpen ? ch.map(row).join("") : "");
+    };
+    const render = () => {
+      if (!T) return;
+      $("ftree").innerHTML = `<div class="meta">${T.nodes.length - 1} dependent${T.nodes.length === 2 ? "" : "s"} in all${T.capped ? " (first 300)" : ""}${T.onlyUsedByRoot.length ? ` · it is the only link to ${T.onlyUsedByRoot.length} file(s): ${T.onlyUsedByRoot.slice(0, 5).map(esc).join(", ")}` : ""}</div>` + row(T.nodes[0]);
+    };
+    $("ftree").addEventListener("change", e => {
+      const x = e.target.closest("input[data-fp]"); if (!x) return;
+      x.checked ? ticked.add(lc(x.dataset.fp)) : ticked.delete(lc(x.dataset.fp));
+      render(); preview();
+    });
+    $("ftree").addEventListener("click", async e => {
+      const ff = e.target.closest("[data-fform]"), fc = e.target.closest("[data-fform-close]"), fs = e.target.closest("[data-fsave]");
+      const fg = e.target.closest("[data-fgit]"), fr = e.target.closest("[data-frec]");
+      if (ff) {
+        e.preventDefault();
+        const n = byPath.get(lc(ff.dataset.fpath)), own = (n.notes || []).find(t => t.endsWith(`(on ${n.path})`));
+        form = ff.dataset.fform === "replace" ? { key: lc(n.path), what: "replace", text: "" }
+          : { key: lc(n.path), what: ff.dataset.fform === "note" ? "note" : (n.status || "master").split(",")[0], text: ff.dataset.fform === "note" && own ? own.slice(0, own.length - n.path.length - 6) : "" };
+        render(); ($("ftext") || $("frepl"))?.focus(); return;
+      }
+      const fk = e.target.closest("[data-fcheck]");
+      if (fk) {
+        e.preventDefault();
+        const repl = $("frepl").value.trim();
+        if (!repl) return toast("Give the replacement");
+        form.text = repl;
+        showReplace(fk.dataset.fcheck, repl);
+        return;
+      }
+      if (fc) { e.preventDefault(); form = null; render(); return; }
+      if (fs) {
+        e.preventDefault();
+        const what = $("fwhat").value, text = $("ftext").value.trim();
+        if (what === "note" && !text) return toast("Write the note first");
+        try {
+          await post(`/api/mark?${new URLSearchParams({ path: fs.dataset.fsave, what, reason: text })}`);
+          toast(what === "note" ? "Note saved" : `Marked ${what}`); form = null; await load(T.root, true);
+        } catch (err) { toast(err.message, 8000); }
+        return;
+      }
+      if (fg) { e.preventDefault(); showPlan([fg.dataset.fgit], fg.dataset.fgit.split("\\").pop()); return; }
+      if (fr) {
+        e.preventDefault();
+        ticked.clear(); ticked.add(lc(fr.dataset.frec)); render(); await preview();
+        $("fprev").scrollIntoView({ block: "start", behavior: "smooth" }); return;
+      }
+      const o = e.target.closest("[data-fopen]"), a = e.target.closest("[data-fall]");
+      if (o) { e.preventDefault(); const k = lc(o.dataset.fopen); open.has(k) ? open.delete(k) : open.add(k); render(); }
+      if (a) {
+        e.preventDefault();
+        const all = below(a.dataset.fall), every = all.every(x => ticked.has(lc(x.path)));
+        if (every) all.forEach(x => ticked.delete(lc(x.path)));
+        else { ticked.add(lc(a.dataset.fall)); all.forEach(x => ticked.add(lc(x.path))); }
+        render(); preview();
+      }
+    });
+    $("fprev").addEventListener("click", e => {
+      const g = e.target.closest("[data-fgit]");
+      if (g) { e.preventDefault(); const ps = [...ticked].map(k => byPath.get(k)?.path).filter(Boolean); showPlan(ps, `${ps.length} ticked`); return; }
+      const s = e.target.closest("[data-fshow]"); if (!s) return;
+      e.preventDefault();
+      for (let n = byPath.get(lc(s.dataset.fshow)); n && n.parent; n = byPath.get(lc(n.parent))) open.add(lc(n.parent));
+      render();
+      document.getElementById("fn-" + lc(s.dataset.fshow))?.scrollIntoView({ block: "center" });
+    });
+    // load the tree; keep = after a save, keep what is open and ticked (only what still exists)
+    const load = async (path, keep) => {
+      if (!keep) { $("ftree").innerHTML = `<div class="why">working out the family…</div>`; $("fprev").innerHTML = ""; $("fplan").innerHTML = ""; }
+      try {
+        T = await get("/api/tree?path=" + encodeURIComponent(path));
+        kids.clear(); byPath.clear();
+        for (const n of T.nodes) {
+          byPath.set(lc(n.path), n);
+          if (n.parent) { const k = lc(n.parent); if (!kids.has(k)) kids.set(k, []); kids.get(k).push(n); }
+        }
+        if (keep) { for (const s of [open, ticked]) for (const k of [...s]) if (!byPath.has(k)) s.delete(k); }
+        else { open.clear(); ticked.clear(); form = null; ticked.add(lc(T.nodes[0].path)); }
+        open.add(lc(T.nodes[0].path));
+        render(); preview();
+      } catch (err) { $("ftree").innerHTML = ""; toast(err.message, 8000); }
+    };
+    $("fgo").onclick = () => {
+      const path = $("fpath").value.trim();
+      if (!path) return toast("Give a file, folder or project folder");
+      load(path, false);
+    };
+    showUndo();
+    if (start) $("fgo").click();
+  }
+  if (v === "markings") {
+    const r = await get("/api/markings" + (arg === "history" ? "?history=1" : ""));
+    const pre = typeof arg === "string" && arg !== "history" ? arg : "";
+    el.innerHTML = `<div class="meta">Mark a folder and everything inside carries it; a file inside can be marked differently (the nearest marking wins). <b>note</b>: free text on a file or folder, shown in search results, the family tree and agents' answers; a folder's note carries to everything inside, alongside the file's own. <b>master</b>: the copies that count (listed first, never recycled). <b>status</b>: active, draft, final, archived, superseded (archived and superseded rank lower; agents are told not to build on them). <b>delete</b>: to the Recycle Bin now, after the checks.</div>
+      <div class="panel filters">
+        <input type="text" id="mpath" placeholder="a folder or file, e.g. D:\\Team Library" value="${esc(pre)}">
+        <select id="mwhat"><option>master</option><option>active</option><option>draft</option><option>final</option><option>archived</option><option>superseded</option><option value="note">note (free text)</option><option value="delete">delete (Recycle Bin)</option></select>
+        <input type="text" id="mreason" class="narrow" placeholder="why (optional); for a note, the note" maxlength="2000">
+        <button class="btn" id="mgo">Mark</button>
+      </div><div id="mwarn"></div>
+      ${r.newer.length ? `<h3>Newer versions outside the master folders</h3><table><tr><th>master</th><th>newer copy elsewhere</th></tr>` +
+        r.newer.map(n => `<tr><td><div class="path">${P(n.master)}</div><div class="why">${day(n.masterChanged)}</div></td><td><div class="path">${P(n.newer)}</div><div class="why">${day(n.newerChanged)}: move it into the master folder, or discard it</div></td></tr>`).join("") + `</table>` : ""}
+      <h3>${arg === "history" ? "History" : "Markings"} <a class="act" data-markings-history="${arg === "history" ? "" : "1"}">${arg === "history" ? "current only" : "show history"}</a></h3>
+      <table><tr><th>folder or file</th><th>marking</th><th>why</th><th>by, when</th><th></th></tr>` +
+      r.markings.map(m => `<tr><td class="path">${P(m.path)}</td><td>${esc(m.kind === "master" ? "master" : m.kind === "note" ? "note" : m.value)}</td><td>${esc(m.kind === "note" ? m.value : m.reason || "")}</td>
+        <td class="why">${esc(m.who)}, ${day(m.at)}${m.undoneAt ? ` · undone ${day(m.undoneAt)} by ${esc(m.undoneBy || "")}` : ""}</td>
+        <td>${m.undoneAt ? "" : `<a class="act" data-unmark="${m.id}">undo</a>`}</td></tr>`).join("") + `</table>`;
+    $("mgo").onclick = async () => {
+      const path = $("mpath").value.trim(), what = $("mwhat").value, reason = $("mreason").value.trim();
+      if (!path) return toast("Give a folder or file");
+      try {
+        if (what === "delete") {
+          const r2 = await post(`/api/delete?${new URLSearchParams({ path, reason })}`);
+          if (!r2.ok && r2.links) {
+            // linked both ways: show what would break and what would be orphaned; a second, explicit click (no pop-ups)
+            $("mwarn").innerHTML = `<div class="hit"><div class="why warn"><b>${esc(r2.message)}</b></div>${linkViewHtml(r2.links)}
+              <a class="act" data-tree="${esc(path)}">open its family tree (choose what goes with it)</a>
+              <a class="act danger" data-delete-confirm="${esc(path)}" data-reason="${esc(reason)}">yes, send it to the Recycle Bin anyway</a></div>`;
+            return;
+          }
+          toast(r2.ok ? `Sent to the Recycle Bin: ${r2.path}` : `Not deleted: ${r2.message}`, r2.ok ? 6000 : 10000);
+        } else {
+          await post(`/api/mark?${new URLSearchParams({ path, what, reason })}`);
+          toast(`Marked ${what}: ${path}`);
+        }
+        show("markings");
+      } catch (err) { toast(err.message, 8000); }
+    };
+  }
+  if (v === "leftovers") {
+    const r = await get("/api/leftovers");
+    const tone = { recycle: "", review: "warn", keep: "" };
+    el.innerHTML = `<div class="meta">Scratch areas, run copies, old / backup / “Copy of” folders and folders an agent marked with <code>.grepo-scratch</code>, each with a recommended action from the evidence: files that exist nowhere else (build output does not count), anything pointing into it, repositories inside, last change. “recycle folder” re-checks first and sends the whole folder to the Recycle Bin as one restorable item.</div>
+      <table><tr><th>action</th><th>folder</th><th>size</th><th>files</th><th>unique</th><th>last change</th></tr>` +
+      r.map(l => `<tr><td><span class="chip ${tone[l.verdict]}">${esc(l.verdict)}</span></td>
+        <td><div class="path">${P(l.path)}</div><div class="why">${esc(l.action)}</div>
+          ${l.verdict === "recycle" ? `<a class="act danger" data-recycle-folder="${esc(l.path)}">recycle folder</a>` : ""}</td>
+        <td class="n">${size(l.bytes)}</td><td class="n">${num(l.files)}</td><td class="n">${num(l.unique)}</td><td class="n">${l.lastChange ? day(l.lastChange) : ""}</td></tr>`).join("") + `</table>`;
+  }
+  if (v === "branches") {
+    const r = await get("/api/branches" + (arg === "refresh" ? "?refresh=1" : ""));
+    const sev = { risk: "warn", review: "", tidy: "", ok: "" };
+    el.innerHTML = `<div class="meta">Work that exists only on this machine, branches not merged into the base, uncommitted changes, with a recommended action each. Read-only: grepo never deletes, pushes or merges a branch. Checked ${day(r.computedAt)} ${new Date(r.computedAt).toLocaleTimeString()} <a class="act" data-branches-refresh="1">check now</a> (about a minute).</div>` +
+      (r.repos.length === 0 ? `<div class="meta">Nothing to do in any repository.</div>` : r.repos.map(x => `
+      <div class="hit"><div class="path">${P(x.repo)}</div>
+        <div class="why">base ${esc(x.base || "?")} · on ${esc(x.current || "?")}${x.err ? " · " + esc(x.err) : ""}</div>
+        ${(x.repoActions || []).map(a => `<div><span class="chip ${a.startsWith("risk") ? "warn" : ""}">${esc(a.split(":")[0])}</span> ${esc(a.slice(a.indexOf(":") + 1))}</div>`).join("")}
+        ${(x.branches || []).map(b => `<div><span class="chip ${sev[b.severity]}">${esc(b.severity)}</span> <b>${esc(b.name)}</b> ${esc(b.action)}</div>`).join("")}
+      </div>`).join(""));
+  }
+  if (v === "stale") {
+    const r = await get("/api/stale-scratch");
+    el.innerHTML = `<div class="meta">Scratch folders with nothing changed in 30 days: out of default search. Keep what matters and delete the rest (by hand for now).</div>
+      <table><tr><th>folder</th><th>files</th><th>size</th><th>last change</th></tr>` +
+      r.map(s => `<tr><td class="path">${P(s.folder)}</td><td class="n">${num(s.files)}</td><td class="n">${size(s.bytes)}</td><td class="n">${day(s.lastChange)}</td></tr>`).join("") + `</table>`;
+  }
+  if (v === "rules") {
+    await loadRules();
+    el.innerHTML = `<div class="meta">Duplicates you mean to keep. A rule only hides copies from the clean-up lists; it never touches a file. Remove a rule to bring its copies back.</div>
+      <div class="panel filters">
+        <select id="rrule"><option value="name">name pattern</option><option value="folder">folder</option></select>
+        <input type="text" id="rval" placeholder="*.pdb   or   D:\\AgentLab\\Custom-UI\\publish">
+        <input type="text" id="rnote" class="narrow" placeholder="note (optional)">
+        <button class="btn" id="radd">Add rule</button>
+      </div>
+      ${rules.length ? `<table><tr><th>rule</th><th>value</th><th>note</th><th>added</th><th></th></tr>` +
+        rules.map(r => `<tr><td>${r.rule === "content" ? "one set (mark OK)" : esc(r.rule)}</td><td class="path">${esc(r.rule === "name" ? likeToGlob(r.value) : r.value)}</td>
+          <td>${esc(r.note || "")}</td><td class="n">${day(r.created)}</td><td><a class="act" data-unignore="${r.id}">remove</a></td></tr>`).join("") + `</table>`
+        : `<div class="meta">No rules yet.</div>`}`;
+    $("radd").onclick = async () => {
+      try { await post(`/api/ignores?${new URLSearchParams({ rule: $("rrule").value, value: $("rval").value, note: $("rnote").value })}`); toast("Rule added"); show("rules"); }
+      catch (err) { toast(err.message); }
+    };
+  }
+}
+const likeToGlob = v => v.replace(/\\_/g, "\u0001").replace(/\\%/g, "\u0002").replace(/%/g, "*").replace(/_/g, "?").replace(/\u0001/g, "_").replace(/\u0002/g, "%");
+
+function dupeHtml(g) {
+  const rule = rules.find(r => r.rule === "content" && r.value === g.fp);
+  const canRecycle = l => !l.inRepo;
+  return `
+    <div class="grp ${g.ignored ? "ignored" : ""}" data-set="${esc(g.fp)}"><div class="name">${esc(g.name)}</div>
+      <div class="chips"><span class="chip">${size(g.size)} each</span><span class="chip">${g.copies} copies</span><span class="chip ok">${size(g.reclaim)} reclaimable</span>
+        ${g.ignored ? `<span class="chip warn">ignored</span>` : ""}
+        ${rule ? `<a class="act" data-unignore="${rule.id}">un-ignore</a>` : g.ignored ? "" : `<a class="act" data-mark-ok="${esc(g.fp)}" title="These copies are intended: hide this set">mark OK</a>`}
+        ${g.locations.slice(1).some(canRecycle) ? `<a class="act danger" data-recycle-set="${esc(g.fp)}" title="Recycle every copy except “keep”">recycle the other copies</a>` : ""}
+      </div>
+      ${g.locations.map((l, i) => `<div class="loc row" data-loc="${esc(l.path)}"><span class="tag ${i === 0 ? "keep" : ""}">${i === 0 ? "keep" : "copy"}</span><div><span class="path">${P(l.path)}</span>
+        <span class="chip">${day(l.mtime)}</span>${l.inRepo ? `<span class="chip" title="tracked in a git repository: not recycled from here">in repo</span>` : ""}${l.localOnly ? `<span class="chip">local-only</span>` : ""}${l.restricted ? `<span class="chip warn">${esc(l.restricted)}</span>` : ""}${l.note ? `<span class="chip">${esc(l.note)}</span>` : ""}
+        ${/OneDrive/i.test(l.path) ? `<span class="chip" title="recycling a OneDrive file also removes it online (OneDrive keeps it in its own recycle bin)">OneDrive</span>` : ""}
+        ${canRecycle(l) ? `<a class="act danger" data-recycle="${esc(l.path)}">recycle</a>` : ""}</div></div>`).join("")}
+    </div>`;
+}
+
+async function moreDupes() {
+  const f = dupFilters;
+  const p = new URLSearchParams({ limit: 40, offset: dupOffset });
+  if (f.name) p.set("name", f.name); if (f.kind) p.set("kind", f.kind); if (f.under) p.set("under", f.under); if (f.min) p.set("minBytes", f.min);
+  if (f.build) p.set("build", "show"); if (f.ignored) p.set("ignored", "show");
+  const list = $("dlist");
+  const r = await get(`/api/dupes?${p}`);
+  if (list !== $("dlist")) return;                 // the view was redrawn meanwhile: drop this answer
+  dupOffset += r.items.length;
+  $("dmeta").textContent = `${num(r.groups)} sets of identical files, ${size(r.reclaimBytes)} reclaimable; largest payoff first. Scratch and backup copies are not counted` +
+    `${f.build ? "" : "; build output hidden"}${f.ignored ? "; ignored sets shown, dimmed" : "; ignored hidden"}. “keep” = the copy that stays (in a repository, then most recently changed).`;
+  $("dlist").insertAdjacentHTML("beforeend", r.items.map(dupeHtml).join(""));
+  $("dmore").classList.toggle("hidden", dupOffset >= r.groups);
+}
+
+async function recycle(paths) {
+  toast(`Checking and recycling ${paths.length} file${paths.length > 1 ? "s" : ""}…`, 60000);
+  const r = await post("/api/recycle", { paths });
+  for (const x of r.results) if (x.ok) document.querySelectorAll(`[data-loc="${CSS.escape(x.path)}"]`).forEach(n => { n.classList.add("gone"); n.querySelector("[data-recycle]")?.remove(); });
+  const refused = r.results.filter(x => !x.ok);
+  toast(`Recycled ${r.recycled} (${size(r.bytes)}).` + (refused.length ? ` Refused ${refused.length}: ` + refused.map(x => `${x.path.split("\\").pop()}: ${x.message}`).join("; ") : " Restore from the Recycle Bin if needed."), refused.length ? 12000 : 5000);
+}
+
+document.addEventListener("click", async e => {
+  const f = e.target.closest("[data-family]"), u = e.target.closest("[data-under]");
+  if (f) { e.preventDefault(); view = "family"; show.fam = f.dataset.family; document.querySelector('nav.tabs button[data-tab="cleanup"]').click(); if (loadCleanup.done) show("family", f.dataset.family); return; }
+  if (u) { e.preventDefault(); show("backup", u.dataset.under); return; }
+  const fm = e.target.closest("[data-tree]");
+  if (fm) { e.preventDefault(); view = "tree"; document.querySelector('nav.tabs button[data-tab="cleanup"]').click(); show("tree", fm.dataset.tree); return; }
+  const un = e.target.closest("[data-undo]");
+  if (un) {
+    e.preventDefault();
+    if (!armed(un)) return;
+    try {
+      const r = await post(`/api/undo?id=${un.dataset.undo}`);
+      const bad = r.filter(x => !x.ok);
+      toast(bad.length ? `Restored ${r.length - bad.length}; not restored: ${bad.map(x => x.path + " (" + x.message + ")").join("; ")}` : `Restored ${r.length} to where they were`, 10000);
+      show("tree");
+    } catch (err) { toast(err.message, 8000); }
+    return;
+  }
+  const lv = e.target.closest("[data-links-path]");
+  if (lv) {
+    e.preventDefault();
+    const box = lv.closest(".hit") || lv.parentElement;
+    const old = box.querySelector(".linkview");
+    if (old) { old.remove(); return; }
+    const v = await get("/api/linkview?path=" + encodeURIComponent(lv.dataset.linksPath));
+    box.insertAdjacentHTML("beforeend", `<div class="linkview">${linkViewHtml(v)}</div>`);
+    return;
+  }
+  const mk = e.target.closest("[data-mark-path]");
+  if (mk) { e.preventDefault(); view = "markings"; document.querySelector('nav.tabs button[data-tab="cleanup"]').click(); show("markings", mk.dataset.markPath); return; }
+  const a = e.target.closest("[data-recycle],[data-recycle-set],[data-mark-ok],[data-unignore],[data-ignore-folder],[data-recycle-folder],[data-branches-refresh],[data-unmark],[data-markings-history],[data-delete-confirm]");
+  if (!a) return;
+  e.preventDefault();
+  try {
+    if (a.dataset.recycle) { if (armed(a)) await recycle([a.dataset.recycle]); }
+    else if (a.dataset.recycleSet) {
+      if (!armed(a)) return;
+      const grp = a.closest("[data-set]");
+      const paths = [...grp.querySelectorAll(".loc")].slice(1).filter(n => n.querySelector("[data-recycle]")).map(n => n.dataset.loc);
+      await recycle(paths);
+    }
+    else if (a.dataset.recycleFolder) {
+      if (!armed(a)) return;
+      const r = await post(`/api/leftovers/recycle?${new URLSearchParams({ path: a.dataset.recycleFolder })}`);
+      toast(r.ok ? `Recycled ${r.path} (${size(r.bytes)}). Restore it from the Windows Recycle Bin if needed.` : `Not recycled: ${r.message}`, r.ok ? 6000 : 10000);
+      show("leftovers");
+    }
+    else if (a.dataset.branchesRefresh) { show("branches", "refresh"); }
+    else if (a.dataset.deleteConfirm) {
+      if (!armed(a)) return;
+      const r3 = await post(`/api/delete?${new URLSearchParams({ path: a.dataset.deleteConfirm, reason: a.dataset.reason || "", confirm: "1" })}`);
+      toast(r3.ok ? `Sent to the Recycle Bin: ${r3.path}` : `Not deleted: ${r3.message}`, r3.ok ? 6000 : 10000);
+      show("markings");
+    }
+    else if (a.dataset.unmark) { await post(`/api/unmark?id=${a.dataset.unmark}`); toast("Marking undone (kept in the history)"); show("markings"); }
+    else if (a.dataset.markingsHistory !== undefined) { show("markings", a.dataset.markingsHistory ? "history" : undefined); }
+    else if (a.dataset.markOk) {
+      await post(`/api/ignores?${new URLSearchParams({ rule: "content", value: a.dataset.markOk, note: "marked OK on the clean-up page" })}`);
+      await loadRules(); a.closest("[data-set]").remove(); toast("Set marked OK: hidden (tick “show ignored” to see it)");
+    }
+    else if (a.dataset.ignoreFolder) {
+      if (!armed(a)) return;
+      await post(`/api/ignores?${new URLSearchParams({ rule: "folder", value: a.dataset.ignoreFolder })}`);
+      await loadRules(); toast("Folder ignored: its copies leave the clean-up lists (Ignore rules to undo)"); show(view);
+    }
+    else if (a.dataset.unignore) {
+      await post(`/api/ignores/remove?id=${a.dataset.unignore}`);
+      await loadRules(); toast("Rule removed"); show(view);
+    }
+  } catch (err) { toast(err.message, 8000); }
+});
+loadFacets();
+// Health (is the catalog being kept current?): a banner only when something needs a look; the status line says the rest
+async function loadHealth() {
+  try {
+    const h = await get("/api/health");
+    const el = $("health");
+    el.className = h.level;
+    el.innerHTML = (h.level === "warn" || h.level === "error")
+      ? esc(h.items.filter(i => i.level === h.level).map(i => i.message).join(" · ")) +
+        (h.items.length > 1 ? ` <span class="more">(${h.items.length} notes: ${esc(h.items.map(i => i.message).join("; "))})</span>` : "")
+      : "";
+    $("status").title = "Background refresh: " + h.summary;
+  } catch { /* the page still works without it */ }
+}
+loadHealth(); setInterval(loadHealth, 60000);
+// the tray's menu links straight to a Clean-up view: #cleanup/leftovers, #cleanup/branches
+if (location.hash.startsWith("#cleanup")) {
+  const sub = location.hash.split("/")[1] || "dupes";
+  view = sub;
+  document.querySelector('nav.tabs button[data-tab="cleanup"]').click();
+}
+</script>
+</body>
+</html>

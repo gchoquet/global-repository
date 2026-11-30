@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- the small grepo.exe at the install path: starts the newest installed version (bin\versions\<stamp>\grepo.exe),
+       so an update never has to wait for running sessions (they keep the version they started with) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>grepo</AssemblyName>
+    <RootNamespace>Grepo.Launcher</RootNamespace>
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+</Project>

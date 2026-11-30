@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Grepo.Cli/Grepo.Cli.csproj" />
+    <Project Path="src/Grepo.Core/Grepo.Core.csproj" />
+    <Project Path="src/Grepo.Launcher/Grepo.Launcher.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Grepo.Core.Tests/Grepo.Core.Tests.csproj" />
+  </Folder>
+</Solution>
