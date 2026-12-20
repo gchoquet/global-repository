@@ -410,8 +410,12 @@ changed after seeing it.
   coding agents is **deferred** (owner 2026-12-20: see how the call performs in a task runner first); (d) a runner that
   keeps only `adopt` and `extend` sees little of this (set A: 3 of 15 phrases and 0 of 15 sentences pass that filter;
   12 and 4 with `check` kept, in its top 5).
-- **Tests:** under a full parallel run, one of the new tests failed about 1 run in 4 with a client-side socket abort
-  from the database ("Exception while reading from stream"); it passes alone (10 of 10). Cause not found.
+- **Tests (fixed the same day):** database tests failed now and then with "The I/O operation has been aborted because of
+  either a thread exit or an application request". The test runner's default ran what follows an `await` on a thread made
+  for that step, which then ended, and Windows aborted the socket read still pending from it. Reproduced outside the
+  tests (2 of 600 rounds with such threads, 0 of 600 on the thread pool). `xunit.runner.json` now keeps the threads
+  (`parallelAlgorithm: aggressive`). The command line, MCP server, web page and tray do not run on threads that end,
+  so users were not affected; a program that calls the store from such a thread would be.
 - **Rough edge found installing:** `Install-Grepo.ps1` reported a changed launcher (which needs every grepo process
   stopped) although its source had not changed (seen twice more the same day), probably because the launcher build is not byte-for-byte repeatable.
   The new version was installed beside the old ones and only the tray restarted. The script should compare sources or

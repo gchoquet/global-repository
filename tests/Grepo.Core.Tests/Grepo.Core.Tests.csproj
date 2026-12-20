@@ -14,6 +14,14 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
   </ItemGroup>
 
+  <!-- xunit.runner.json: without it, what follows an await in a test runs on a thread made for that one step, which then
+       ends. Windows aborts a socket read still pending from a thread that ends, so a database query failed now and then
+       ("The I/O operation has been aborted because of either a thread exit..."). The aggressive algorithm keeps its
+       threads for the whole run. -->
+  <ItemGroup>
+    <None Update="xunit.runner.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
