@@ -59,7 +59,7 @@ with cand as materialized (
     {Join(i => $"(t{i} > 0)::int", " + ")} as matched
   from cand, idf order by score desc limit @take
 )
-select {SymCols}, best.score, best.matched, s.words, coalesce(s.summary, '[AI] ' || s.description)
+select {SymCols}, best.score, best.matched, s.words, coalesce(s.summary, case when s.description is null then null when s.desc_stale then '[AI, outdated] ' || s.description else '[AI] ' || s.description end)
 from best join code_symbol s on s.ctid = best.row_id join code_file f on f.id = best.file_id
 order by best.score desc", c);
         cmd.Parameters.Add(new NpgsqlParameter("toks", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = toks });
@@ -74,43 +74,134 @@ order by best.score desc", c);
         return raws;
     }
 
-    /// <summary>The comment and search words of the definitions of the files a notes pass read, written in batches.</summary>
+    private sealed record DescState(string DescKey, string SigHash, string BodyHash, string? Description, bool Stale);
+
+    /// <summary>The comment, search words and description state of the definitions of the files a notes pass read.</summary>
     private sealed class SymbolRows
     {
-        private readonly List<(long File, int Line, string Name, string Kind, string? Summary, string[] Terms, string? Key)> _rows = new();
+        private sealed record Row(long File, string Path, int Line, string Name, string Kind, string? Container, string? Summary,
+            string? Key, string? Ident, string? SigHash, string? BodyHash);
+        private readonly List<Row> _rows = new();
 
         public void Add(long file, string path, string lang, IEnumerable<FileNote.Def> defs, string[] lines)
         {
-            foreach (var d in defs.DistinctBy(d => (d.Line, d.Name, d.Kind)))
+            var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var d in defs.DistinctBy(d => (d.Line, d.Name, d.Kind)).OrderBy(d => d.Line))
             {
                 if (d.Kind is "variable" or "field" or "module" or "namespace" or "constant" or "macro") continue;
                 var summary = SymbolText.Summary(lines, d.Line, lang);
-                var key = lines.Length > 0 && SymbolText.Describable(lang, d.Name, d.Kind, d.Signature)
-                    ? SymbolText.DescriptionKey(lang, summary, SymbolText.Body(lines, d.Line, d.EndLine)) : null;
-                _rows.Add((file, d.Line, d.Name, d.Kind, summary, SearchTerms(d.Name, d.Container, path, summary), key));
+                if (lines.Length == 0 || !SymbolText.Describable(lang, d.Name, d.Kind, d.Signature))
+                { _rows.Add(new Row(file, path, d.Line, d.Name, d.Kind, d.Container, summary, null, null, null, null)); continue; }
+                var body = SymbolText.Body(lines, d.Line, d.EndLine);
+                var named = $"{d.Container}.{d.Name}.{d.Kind}";                    // the nth of this name in the file keeps overloads apart
+                seen[named] = seen.GetValueOrDefault(named) + 1;
+                _rows.Add(new Row(file, path, d.Line, d.Name, d.Kind, d.Container, summary, SymbolText.DescriptionKey(lang, summary, body),
+                    named + "#" + seen[named], SymbolText.SignatureHash(lang, d.Signature, summary), SymbolText.BodyHash(lang, body)));
             }
         }
 
-        public async Task WriteAsync(NpgsqlConnection c, CancellationToken ct)
+        public async Task<DescriptionCheck> WriteAsync(NpgsqlConnection c, CancellationToken ct)
         {
-            foreach (var batch in _rows.Chunk(2000))
+            // what was described before for these files, and for these exact codes
+            var states = new Dictionary<(string, string), DescState>();
+            var known = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var batch in _rows.Where(r => r.Ident != null).Select(r => r.Path).Distinct().Chunk(2000))
+                await using (var cmd = new NpgsqlCommand("select path, ident, desc_key, sig_hash, body_hash, description, stale from code_desc_state where path = any(@p)", c))
+                {
+                    cmd.Parameters.Add(new NpgsqlParameter("p", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch });
+                    await using var r = await cmd.ExecuteReaderAsync(ct);
+                    while (await r.ReadAsync(ct))
+                        states[(r.GetString(0), r.GetString(1))] = new DescState(r.GetString(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5), r.GetBoolean(6));
+                }
+            foreach (var batch in _rows.Select(r => r.Key).OfType<string>().Distinct().Chunk(2000))
+                await using (var cmd = new NpgsqlCommand("select key, description from code_desc where key = any(@k)", c))
+                {
+                    cmd.Parameters.Add(new NpgsqlParameter("k", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch });
+                    await using var r = await cmd.ExecuteReaderAsync(ct);
+                    while (await r.ReadAsync(ct)) known[r.GetString(0)] = r.GetString(1);
+                }
+
+            int unchanged = 0, restamped = 0, outdated = 0, stillOutdated = 0, fresh = 0, reused = 0, waiting = 0;
+            var rows = new List<(Row Row, string? Description, bool Stale, string[] Terms)>();
+            var newStates = new List<(Row Row, string? Description, bool Stale)>();
+            foreach (var r in _rows)
+            {
+                string? description = null; bool stale = false;
+                if (r.Ident != null)
+                {
+                    states.TryGetValue((r.Path, r.Ident), out var was);
+                    if (known.TryGetValue(r.Key!, out var byCode))
+                    {
+                        (description, stale) = (byCode, false);                    // this very code has been described
+                        if (was?.DescKey == r.Key) unchanged++; else reused++;
+                    }
+                    else if (was == null) { fresh++; }                                 // never seen before: queued
+                    else if (was.Description == null) { waiting++; }                // seen, still without a description (queued, or not describable here)
+                    else if (was.SigHash == r.SigHash)
+                    {
+                        (description, stale) = (was.Description, was.Stale);       // only the body changed: still true
+                        if (was.BodyHash != r.BodyHash) restamped++; else unchanged++;
+                    }
+                    else
+                    {
+                        (description, stale) = (was.Description, true);            // the signature or the comment changed
+                        if (was.Stale) stillOutdated++; else outdated++;
+                    }
+                    newStates.Add((r, description, stale));
+                }
+                rows.Add((r, description, stale, SearchTerms(r.Name, r.Container, r.Path, r.Summary, description)));
+            }
+
+            foreach (var batch in rows.Chunk(2000))
             {
                 // the word lists differ in length, so each travels as one space-separated string
                 await using var cmd = new NpgsqlCommand(@"
-update code_symbol s set summary = u.summary, terms = string_to_array(u.terms, ' '), desc_key = u.key, description = null
-from unnest(@f, @l, @n, @k, @s, @t, @d) as u(file_id, line, name, kind, summary, terms, key)
+update code_symbol s set summary = u.summary, terms = string_to_array(u.terms, ' '), desc_key = u.key, description = u.d, desc_stale = u.stale
+from unnest(@f, @l, @n, @k, @s, @t, @d, @e, @x) as u(file_id, line, name, kind, summary, terms, key, d, stale)
 where s.file_id = u.file_id and s.line = u.line and s.name = u.name and s.kind = u.kind", c);
-                cmd.Parameters.Add(new NpgsqlParameter("f", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = batch.Select(r => r.File).ToArray() });
-                cmd.Parameters.Add(new NpgsqlParameter("l", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = batch.Select(r => r.Line).ToArray() });
-                cmd.Parameters.Add(new NpgsqlParameter("n", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => r.Name).ToArray() });
-                cmd.Parameters.Add(new NpgsqlParameter("k", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => r.Kind).ToArray() });
-                cmd.Parameters.Add(new NpgsqlParameter("s", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => (object?)r.Summary ?? DBNull.Value).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("f", NpgsqlDbType.Array | NpgsqlDbType.Bigint) { Value = batch.Select(r => r.Row.File).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("l", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = batch.Select(r => r.Row.Line).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("n", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => r.Row.Name).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("k", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => r.Row.Kind).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("s", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => (object?)r.Row.Summary ?? DBNull.Value).ToArray() });
                 cmd.Parameters.Add(new NpgsqlParameter("t", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => string.Join(' ', r.Terms)).ToArray() });
-                cmd.Parameters.Add(new NpgsqlParameter("d", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => (object?)r.Key ?? DBNull.Value).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("d", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => (object?)r.Row.Key ?? DBNull.Value).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("e", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => (object?)r.Description ?? DBNull.Value).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("x", NpgsqlDbType.Array | NpgsqlDbType.Boolean) { Value = batch.Select(r => r.Stale).ToArray() });
                 await cmd.ExecuteNonQueryAsync(ct);
-                // descriptions written earlier for this same code (a re-parsed or moved file) come back with it
-                await ApplyDescriptionsAsync(c, batch.Select(r => r.Key).OfType<string>().ToArray(), ct);
             }
+            foreach (var batch in newStates.Chunk(2000))
+            {
+                await using var cmd = new NpgsqlCommand(@"
+insert into code_desc_state(path, ident, desc_key, sig_hash, body_hash, description, stale)
+select * from unnest(@p, @i, @k, @g, @b, @d, @x)
+on conflict (path, ident) do update set desc_key = excluded.desc_key, sig_hash = excluded.sig_hash, body_hash = excluded.body_hash,
+  description = excluded.description, stale = excluded.stale, made_at = case when excluded.description is not distinct from code_desc_state.description then code_desc_state.made_at else now() end", c);
+                cmd.Parameters.Add(new NpgsqlParameter("p", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => r.Row.Path).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("i", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => r.Row.Ident!).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("k", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => r.Row.Key!).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("g", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => r.Row.SigHash!).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("b", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => r.Row.BodyHash!).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("d", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = batch.Select(r => (object?)r.Description ?? DBNull.Value).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("x", NpgsqlDbType.Array | NpgsqlDbType.Boolean) { Value = batch.Select(r => r.Stale).ToArray() });
+                await cmd.ExecuteNonQueryAsync(ct);
+            }
+
+            // definitions that are gone from the files read, and files that are gone
+            int removed;
+            var paths = _rows.Select(r => r.Path).Distinct().ToArray();
+            await using (var cmd = new NpgsqlCommand(@"
+delete from code_desc_state s where s.path = any(@p) and not exists (
+  select 1 from unnest(@pp, @ii) as u(p, i) where u.p = s.path and u.i = s.ident)", c))
+            {
+                cmd.Parameters.Add(new NpgsqlParameter("p", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = paths });
+                cmd.Parameters.Add(new NpgsqlParameter("pp", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = newStates.Select(r => r.Row.Path).ToArray() });
+                cmd.Parameters.Add(new NpgsqlParameter("ii", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = newStates.Select(r => r.Row.Ident!).ToArray() });
+                removed = await cmd.ExecuteNonQueryAsync(ct);
+            }
+            await using (var cmd = new NpgsqlCommand("delete from code_desc_state s where not exists (select 1 from code_file f where f.path = s.path)", c))
+                removed += await cmd.ExecuteNonQueryAsync(ct);
+            return new DescriptionCheck(unchanged, restamped, outdated, stillOutdated, fresh, reused, removed, waiting);
         }
     }
 }

@@ -13,7 +13,7 @@ public sealed record CodeRepoStatus(int Id, string Path, string? Branch, string?
 
 public sealed record CodeIndexResult(string Repo, string? Commit, int Files, int Parsed, int Unchanged, int Removed,
     int Symbols, int Refs, int Errors, double Seconds, IReadOnlyDictionary<string, int> ErrorKinds, int DotNetChanged = 0,
-    string? Precise = null);
+    string? Precise = null, DescriptionCheck? Descriptions = null);
 
 /// <summary>
 /// One answer row (spec 5: every result carries repo, commit, path, line, symbol, kind, match and reference).
@@ -82,6 +82,13 @@ alter table code_symbol add column if not exists desc_key text;
 alter table code_symbol add column if not exists description text;
 create index if not exists code_symbol_desc on code_symbol(desc_key) where desc_key is not null;
 create table if not exists code_desc(key text primary key, description text not null, model text, made_at timestamptz not null default now());
+-- what each description was written for, kept while the file is re-read: tells an edit that leaves the description true
+-- (the body) from one that may not (the signature or comment). ident = container.name.kind and the nth of that name in the file
+create table if not exists code_desc_state(
+  path text not null, ident text not null, desc_key text not null, sig_hash text not null, body_hash text not null,
+  description text, stale boolean not null default false, made_at timestamptz not null default now(), primary key (path, ident));
+create index if not exists code_desc_state_key on code_desc_state(desc_key);
+alter table code_symbol add column if not exists desc_stale boolean not null default false;
 create table if not exists code_ref(file_id bigint not null references code_file(id) on delete cascade, name text not null, line int not null);
 create index if not exists code_ref_file on code_ref(file_id);
 create index if not exists code_ref_lname on code_ref(lower(name));
@@ -381,7 +388,7 @@ returning id, path", c, tx))
             if (batch.Count >= 250) await Flush();
         }
         await Flush();
-        await WriteNotesAsync(c, repoId, ct);
+        var described = await WriteNotesAsync(c, repoId, ct);
 
         int files, symbols, refs, errors;
         await using (var cmd = new NpgsqlCommand(@"
@@ -403,7 +410,7 @@ where id = @id returning files, symbols, refs, errors", c))
             (files, symbols, refs, errors) = (r.GetInt32(0), r.GetInt32(1), r.GetInt32(2), r.GetInt32(3));
         }
         return new CodeIndexResult(repo, head.Commit, files, parsed, unchanged, removed.Length, symbols, refs, errors,
-            Math.Round(sw.Elapsed.TotalSeconds, 2), errKinds, dotnetChanged);
+            Math.Round(sw.Elapsed.TotalSeconds, 2), errKinds, dotnetChanged, Descriptions: described);
     }
 
     /// <summary>
@@ -412,7 +419,7 @@ where id = @id returning files, symbols, refs, errors", c))
     /// allowed it: full layer, not secret, not cloud-only) and the definitions already stored; symbols and compiler
     /// references are not touched, so a rules change never sets off a re-parse or an exact pass.
     /// </summary>
-    private static async Task<int> WriteNotesAsync(NpgsqlConnection c, int repoId, CancellationToken ct)
+    private static async Task<DescriptionCheck> WriteNotesAsync(NpgsqlConnection c, int repoId, CancellationToken ct)
     {
         var files = new Dictionary<long, (string Path, string Lang, bool Test, List<FileNote.Def> Defs)>();
         await using (var cmd = new NpgsqlCommand(@"
@@ -433,7 +440,7 @@ where f.repo_id = @id and f.note_version <> @v and (f.err is null or f.err = 'pa
                         r.GetInt32(8), r.IsDBNull(9) ? null : r.GetString(9)));
             }
         }
-        if (files.Count == 0) return 0;
+        if (files.Count == 0) return new DescriptionCheck();
         var ids = new List<long>(); var docs = new List<string?>(); var outlines = new List<string?>();
         var buf = new byte[MaxSymbolTextBytes];
         var symbols = new SymbolRows();
@@ -458,7 +465,7 @@ where f.repo_id = @id and f.note_version <> @v and (f.err is null or f.err = 'pa
             ids.Add(id); docs.Add(doc); outlines.Add(FileNote.Outline(f.Defs, f.Test));
             symbols.Add(id, f.Path, f.Lang, f.Defs, lines);
         }
-        await symbols.WriteAsync(c, ct);
+        var check = await symbols.WriteAsync(c, ct);
         await using (var cmd = new NpgsqlCommand(@"update code_file f set doc = u.d, outline = u.o, note_version = @v
 from unnest(@i, @d, @o) as u(i, d, o) where f.id = u.i", c))
         {
@@ -468,7 +475,7 @@ from unnest(@i, @d, @o) as u(i, d, o) where f.id = u.i", c))
             cmd.Parameters.Add(new NpgsqlParameter("o", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = outlines.ToArray() });
             await cmd.ExecuteNonQueryAsync(ct);
         }
-        return ids.Count;
+        return check;
     }
 
     /// <summary>

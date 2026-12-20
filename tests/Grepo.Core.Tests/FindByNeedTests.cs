@@ -170,4 +170,85 @@ public static class Tariff { public static double Owed(int days) => days; }
         Assert.DoesNotContain("string Lookup(string key) => key;\\n\"", again.ToString());
         Assert.DoesNotContain(lookup.GetProperty("id").GetString()!, again.ToString());
     }
+
+    private async Task<(int Asked, string Text)> DescribeQueueAsync(string words)
+    {
+        var requests = new StringWriter();
+        var done = await _store.ExportDescriptionsAsync(_dir, requests);
+        var answers = string.Join("\n", requests.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => System.Text.Json.JsonSerializer.Serialize(new { id = System.Text.Json.JsonDocument.Parse(l).RootElement.GetProperty("id").GetString(), text = words })));
+        await _store.ImportDescriptionsAsync(new StringReader(answers), "test-model");
+        return (done.Requests, requests.ToString());
+    }
+
+    private async Task<DescriptionCheck> ReindexAsync()
+    {
+        var ex = CodeExtractor.Locate(out var problem) ?? throw new InvalidOperationException(problem);
+        return (await _store.IndexCodeAsync(ex)).Aggregate(new DescriptionCheck(), (a, r) => a.Plus(r.Descriptions ?? new DescriptionCheck()));
+    }
+
+    [Fact]
+    public async Task An_edit_that_leaves_a_description_true_keeps_it_and_one_that_may_not_queues_it()
+    {
+        var from = Path.Combine(_dir, "App");
+        var file = Path.Combine(from, "Guard.cs");
+        W(@"App\Guard.cs", File.ReadAllText(file) + "\npublic static class Plain\n{\n    public static int Twice(int n) => n * 2;\n    public static int Thrice(int n) => n * 3;\n}\n");
+        var first = await ReindexAsync();
+        Assert.True(first.New >= 3);
+        var asked = await DescribeQueueAsync("Multiplies a whole number so that doubling happens for the caller.");
+        Assert.True(asked.Asked >= 3);
+        var after = (await _store.DescribeStatusAsync(_dir)).Single();
+        Assert.Equal((0, after.RestrictedWaiting), (after.Outdated, after.Pending));          // only restricted code is left waiting
+
+        // nothing changed: nothing to do
+        Assert.Equal(0, (await ReindexAsync()).Restamped);
+
+        // Twice: only its body changes. Thrice: its signature changes. Lookup: only its comment changes.
+        var text = File.ReadAllText(file)
+            .Replace("n * 2;", "n + n;")
+            .Replace("Thrice(int n)", "Thrice(long n)")
+            .Replace("/// <summary>Reads a settings value.</summary>", "/// <summary>Reads a settings value, or nothing.</summary>");
+        W(@"App\Guard.cs", text);
+        var edit = await ReindexAsync();
+        Assert.Equal((3, 2), (edit.Restamped, edit.Outdated));      // Twice, and the two classes whose bodies hold an edit; Thrice and Lookup are outdated
+        var status = (await _store.DescribeStatusAsync(_dir)).Single();
+        Assert.Equal((2, status.RestrictedWaiting), (status.Outdated, status.Pending));
+
+        // an outdated description is shown as outdated, and only the outdated ones are queued
+        var shown = (await _store.SimilarAsync(null, null, "doubling happens for the caller thrice", from)).Candidates.First(c => c.Symbol == "Thrice");
+        Assert.Contains("[AI, outdated]", shown.Summary);
+        var twice = (await _store.SimilarAsync(null, null, "doubling happens for the caller twice", from)).Candidates.First(c => c.Symbol == "Twice");
+        Assert.StartsWith("[AI] ", twice.Summary);
+        var queue = new StringWriter();
+        await _store.ExportDescriptionsAsync(_dir, queue);
+        Assert.Contains("long n", queue.ToString());
+        Assert.DoesNotContain("n + n", queue.ToString());
+
+        // the same edit read again is not counted again; answering the queue makes the descriptions current
+        Assert.Equal(0, (await ReindexAsync()).Outdated);
+        await DescribeQueueAsync("Multiplies a number by three.");
+        var last = (await _store.DescribeStatusAsync(_dir)).Single();
+        Assert.Equal((0, last.RestrictedWaiting), (last.Outdated, last.Pending));
+        Assert.StartsWith("[AI] ", (await _store.SimilarAsync(null, null, "multiplies a number by three", from)).Candidates.First(c => c.Symbol == "Thrice").Summary);
+
+        // a routine that goes away takes its state with it
+        W(@"App\Guard.cs", text.Replace("public static int Twice(int n) => n + n;", ""));
+        Assert.Equal(1, (await ReindexAsync()).Removed);
+    }
+
+    [Fact]
+    public async Task Describe_run_works_through_the_queue_with_any_program_that_reads_requests_and_writes_answers()
+    {
+        // the program is a stand-in model: it answers every request with one fixed sentence
+        var script = Path.Combine(_dir, "answer.ps1");
+        File.WriteAllText(script, "param($in, $out)\nGet-Content -LiteralPath $in | ForEach-Object { $id = ($_ | ConvertFrom-Json).id; @{ id = $id; text = 'Answers a question about the settings of the program.' } | ConvertTo-Json -Compress } | Set-Content -LiteralPath $out\n");
+        var shell = Environment.GetEnvironmentVariable("windir") is { } w ? Path.Combine(w, @"System32\WindowsPowerShell\v1.0\powershell.exe") : "powershell";
+        var ran = await _store.DescribeRunAsync(_dir, shell, $"-NoProfile -ExecutionPolicy Bypass -File \"{script}\" {{in}} {{out}}", "stand-in", batch: 2);
+        Assert.True(ran.Rounds >= 2);                                         // two at a time
+        Assert.Equal(ran.Requests, ran.Described);
+        Assert.Equal("the queue is empty", ran.Stopped);
+        Assert.Equal(1, ran.RestrictedLeftOut);                               // restricted code is not handed to the program
+        var status = (await _store.DescribeStatusAsync(_dir)).Single();
+        Assert.Equal((0, status.RestrictedWaiting), (status.Outdated, status.Pending));
+    }
 }

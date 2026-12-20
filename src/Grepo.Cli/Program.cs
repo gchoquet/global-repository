@@ -20,7 +20,7 @@ string[] Positional(string[] a) {
     return l.ToArray();
 }
 static bool IsBool(string flag) => flag is "--no-provisional" or "--restricted" or "--unrestricted" or "--backup" or "--no-hash"
-    or "--folders" or "--all" or "--show-build" or "--show-ignored" or "--full" or "--agent" or "--no-precise" or "--drift" or "--broken" or "--refresh" or "--no-docs" or "--staged" or "--confirm" or "--history" or "--no-build" or "--no-load" or "--preview" or "--git-plan" or "--replace" or "--include-restricted";
+    or "--folders" or "--all" or "--show-build" or "--show-ignored" or "--full" or "--agent" or "--no-precise" or "--drift" or "--broken" or "--refresh" or "--no-docs" or "--staged" or "--confirm" or "--history" or "--no-build" or "--no-load" or "--preview" or "--git-plan" or "--replace" or "--include-restricted" or "--when-idle";
 int IntOpt(string[] a, string name, int dflt) => int.TryParse(Opt(a, name), out var v) ? v : dflt;
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
@@ -58,6 +58,7 @@ other languages matched by name):
   grepo similar --name <member> [--signature "<sig>"] | --need "<capability in words>"  [--from <repo path>]
                                                   closest existing code with a verdict: adopt, extend or build (rule 1a)
   grepo describe export --repo <folder> [--out f] | import <f>   plain-word descriptions, written by a local model
+  grepo describe status [--repo <folder>] | run --repo <folder> [...]   what is outdated or missing; work through it now
   grepo phrases "<request text>" [--from <repo path>]
   --agent                                         agent view: restricted results carry their handling marking
   grepo library ".docx" | "read pdf"              which libraries handle a file type: repos, versions, entry points, wrappers
@@ -247,6 +248,7 @@ try
                 totalSeconds = Math.Round(sw.Elapsed.TotalSeconds, 2), repos = res.Count,
                 files = res.Sum(r => r.Files), parsed = res.Sum(r => r.Parsed), symbols = res.Sum(r => r.Symbols),
                 refs = res.Sum(r => r.Refs), errors = res.Sum(r => r.Errors),
+                descriptions = res.Where(r => r.Descriptions != null).Aggregate(new DescriptionCheck(), (a, r) => a.Plus(r.Descriptions!)),
                 results = res.Where(r => r.Parsed > 0 || r.Removed > 0 || r.Precise != null || Opt(rest, "--repo") != null),
             });
             return 0;
@@ -302,7 +304,27 @@ try
                 Out(await store.ImportDescriptionsAsync(from, Opt(rest, "--model")));
                 return 0;
             }
-            return Fail("usage: grepo describe export --repo <folder> [--out <file>] [--limit n] [--include-restricted]  |  grepo describe import <answers.jsonl> [--model <name>]", 2);
+            if (args2 is ["status"])
+            {
+                Out(await store.DescribeStatusAsync(Opt(rest, "--repo")));
+                return 0;
+            }
+            if (args2 is ["run"] && Opt(rest, "--repo") is { } folder)
+            {
+                // a model on this machine, on request only: any program that reads {id,system,user} lines and writes {id,text} lines
+                var runner = Opt(rest, "--runner") ?? Environment.GetEnvironmentVariable("GREPO_DESCRIBE_RUNNER");
+                var rargs = Opt(rest, "--runner-args") ?? Environment.GetEnvironmentVariable("GREPO_DESCRIBE_ARGS") ?? "{model} {in} {out}";
+                var model = Opt(rest, "--model") ?? Environment.GetEnvironmentVariable("GREPO_DESCRIBE_MODEL");
+                if (runner == null || model == null)
+                    return Fail("describe run needs --runner <program> and --model <name> (or GREPO_DESCRIBE_RUNNER / GREPO_DESCRIBE_MODEL); --runner-args defaults to \"{model} {in} {out}\"", 2);
+                var minutes = IntOpt(rest, "--minutes", 0);
+                var ran = await store.DescribeRunAsync(folder, runner, rargs, model, IntOpt(rest, "--batch", 100),
+                    minutes > 0 ? TimeSpan.FromMinutes(minutes) : null, Flag(rest, "--when-idle"), Flag(rest, "--include-restricted"),
+                    m => Console.Error.WriteLine(m));
+                Out(ran);
+                return 0;
+            }
+            return Fail("usage: grepo describe export --repo <folder> [--out <file>] [--limit n] [--include-restricted]  |  grepo describe import <answers.jsonl> [--model <name>]  |  grepo describe status [--repo <folder>]  |  grepo describe run --repo <folder> --runner <program> --model <name> [--runner-args \"{model} {in} {out}\"] [--batch n] [--minutes n] [--when-idle] [--include-restricted]", 2);
         }
         case "phrases":
         {

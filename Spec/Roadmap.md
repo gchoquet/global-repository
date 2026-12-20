@@ -405,11 +405,34 @@ changed after seeing it.
 - **Limits of the measurement.** 30 tasks, two repositories, one phrasing each. In set A only that repository's
   definitions had descriptions (other catalogued code had comments only), which favours it. Requests were written by one
   local model and descriptions by another; neither saw the other's text.
-- **Open:** (a) descriptions are not written automatically: after code changes, export and import again; an idle-GPU
-  background pass like the spreadsheet summaries is the next step; (b) the latency of very long needs; (c) the hook for
+- **Open:** (a) ~~descriptions are not written automatically~~ (see "Fresh descriptions" below; scheduling the run is
+  the owner's call); (b) the latency of very long needs; (c) the hook for
   coding agents is **deferred** (owner 2026-12-20: see how the call performs in a task runner first); (d) a runner that
   keeps only `adopt` and `extend` sees little of this (set A: 3 of 15 phrases and 0 of 15 sentences pass that filter;
   12 and 4 with `check` kept, in its top 5).
+- **Fresh descriptions (built 2026-12-20, owner-approved follow-up).** When a description is written grepo keeps what it
+  was written for (`code_desc_state`: a hash of the signature line + doc comment, a hash of the whitespace-normalised
+  body, per definition identified by container, name, kind and nth of that name in the file). Whenever a file is read
+  again, a cheap check with no model: the same code described before (moved, copied, reverted) gets its description
+  back; **body changed only** keeps the description and re-stamps; **signature or doc comment changed** keeps the
+  description but marks it outdated: results show `[AI, outdated]`, never `[AI]`, and the definition is queued; a new
+  definition is queued. `grepo code index` prints the counts. `grepo describe status` counts current/outdated/pending.
+  `grepo describe run` drains the queue on request with any program that reads `{id,system,user}` lines and writes
+  `{id,text}` lines (the bench-calls route on llama.cpp here; no project name is in the product): batches of 100, stops
+  when empty, out of time (`--minutes`) or, with `--when-idle`, when the GPU is busy. **No always-on model service.**
+  Rules version 4 forces one pass over all files to fill the new state (no re-parse).
+  **Measured** by checking out real histories into a throwaway schema, describing everything at the first commit, then
+  re-reading after each later commit (Custom-UI, read-only clone): 12 consecutive commits touching code: 11 descriptions
+  re-stamped, **0 outdated**, ~384 new definitions queued. A 60-commit span read after every 5th commit: **45 re-stamped,
+  10 outdated (82% kept by the cheap check)**, 292 new queued; read once after all 60: 30 re-stamped, 7 outdated.
+  This repository's Phase 9 commit (a large change): 6 re-stamped, 1 outdated, 27 new. So a round of edits mostly adds
+  code (queue = new definitions), a small share changes a described signature or comment, and bodies alone never cost a
+  model call. A container's body counts as changed when one of its members is edited, so the re-stamp counts include
+  the classes around an edit (harmless: they keep their description).
+  Open: (a) running `describe run` on a schedule or after the watcher's index (owner's call: needs a runner path and
+  model name configured); (b) a one-line change to a routine's comment-free body that changes what it does keeps a
+  description that may no longer be true (accepted by design: a body edit alone never costs a model call); (c) a renamed routine loses its state until the
+  same code is seen again (its description returns by code hash if the body is unchanged).
 - **Tests (fixed the same day):** database tests failed now and then with "The I/O operation has been aborted because of
   either a thread exit or an application request". The test runner's default ran what follows an `await` on a thread made
   for that step, which then ended, and Windows aborted the socket read still pending from it. Reproduced outside the

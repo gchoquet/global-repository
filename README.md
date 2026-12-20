@@ -297,6 +297,8 @@ grepo data "wall thickness"                spreadsheets and tables with such col
 grepo similar --name ToPsi --need "convert pressure units" --from D:\MyRepo\src
 grepo describe export --repo D:\MyRepo      requests for a local model: plain-word descriptions for find-by-need
 grepo describe import answers.jsonl        store the model's answers
+grepo describe status                        how many descriptions are current, outdated or missing
+grepo describe run --repo D:\MyRepo --runner <program> --model <name>   work through them on request
 grepo used-by D:\MeasurementUnits         what points at a folder, before moving or deleting it
 grepo leftovers                            leftover folders with a recommended action
 grepo branches                             unmerged and unpushed work in every repository

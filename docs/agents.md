@@ -237,7 +237,18 @@ tools/call grepo_similar  {"need": "<one job, a short phrase>", "from": "<reposi
 **Descriptions** make a need match words the comments do not use. They are written by the user's local model, on
 request: `grepo describe export --repo <folder> --out req.jsonl` writes `{"id","system","user"}` lines; run them
 through any model on the machine; `grepo describe import answers.jsonl` reads `{"id","text"}` lines back. Export
-again after code changes: only definitions without a description are asked for.
+again after code changes: only definitions without a description, or with an outdated one, are asked for.
+
+**Descriptions stay fresh without a manual step.** Every time `grepo code index` (or the watcher) reads a file again it
+compares what each description was written for, with no model: if only the *body* changed, the description is kept;
+if the *signature or doc comment* changed, it is kept but shown as `[AI, outdated] ...` (never as current) and queued;
+new definitions are queued; code that was described before (moved, copied, reverted) gets its description back.
+`grepo describe status [--repo <folder>]` counts current / outdated / pending. `grepo describe run --repo <folder>
+--runner <program> --model <name>` works through the queue on request: it writes up to 100 requests, runs
+`<program> <runner-args>` (default `{model} {in} {out}`) which reads `{id,system,user}` lines and writes `{id,text}`
+lines, and imports the answers, until the queue is empty, `--minutes` is spent, or (`--when-idle`) the GPU is busy.
+Defaults come from `GREPO_DESCRIBE_RUNNER`, `GREPO_DESCRIBE_ARGS`, `GREPO_DESCRIBE_MODEL`. There is no model service:
+nothing runs until the command is run. Restricted code is left out unless `--include-restricted`.
 
 **Planner: before planning a change in repository R**
 

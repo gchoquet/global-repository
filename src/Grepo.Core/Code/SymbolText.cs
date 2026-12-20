@@ -49,9 +49,28 @@ public static partial class SymbolText
     }
 
     /// <summary>One description per distinct code and comment: it survives a move and is written again after a change.</summary>
-    public static string DescriptionKey(string lang, string? summary, string body) =>
+    public static string DescriptionKey(string lang, string? summary, string body) => Hash(lang, summary, body);
+
+    /// <summary>Hash of what the caller sees: the definition line and its comment. A change here makes a description outdated.</summary>
+    public static string SignatureHash(string lang, string? signature, string? summary) => Hash(lang, Squash(Head(signature)), summary);
+
+    /// <summary>The definition line up to where the code begins: a one-line routine's expression is body, not signature.</summary>
+    private static string? Head(string? signature)
+    {
+        if (signature == null) return null;
+        var cut = signature.Length;
+        foreach (var m in new[] { "=>", "{" }) { var i = signature.IndexOf(m, StringComparison.Ordinal); if (i >= 0 && i < cut) cut = i; }
+        return signature[..cut];
+    }
+
+    /// <summary>Hash of the code. Spacing does not count: a reformatted body is the same body.</summary>
+    public static string BodyHash(string lang, string body) => Hash(lang, Squash(body));
+
+    private static string Squash(string? text) => Spaces().Replace(text ?? "", " ").Trim();
+
+    private static string Hash(params string?[] parts) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
-            System.Text.Encoding.UTF8.GetBytes(lang + "\n" + summary + "\n" + body)))[..32];
+            System.Text.Encoding.UTF8.GetBytes(string.Join("\n", parts))))[..32];
 
     /// <summary>
     /// True for a definition worth describing: one another file can call or use. Private members, constructors and

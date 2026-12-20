@@ -12,8 +12,8 @@ namespace Grepo.Core.Code;
 public static partial class FileNote
 {
     /// <summary>Bump when the rules below (or <see cref="SymbolText"/>'s) change: every code file's note and its definitions'
-    /// search text are recomputed on the next pass (2: per-definition text; 3: description keys).</summary>
-    public const int Version = 3;
+    /// search text are recomputed on the next pass (2: per-definition text; 3: description keys; 4: what a description was written for, so edits can be told apart).</summary>
+    public const int Version = 4;
     public const int HeadBytes = 64 * 1024;
     public const int MaxDoc = 200;
 
