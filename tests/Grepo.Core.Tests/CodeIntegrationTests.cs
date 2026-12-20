@@ -79,7 +79,9 @@ public static class Vault
         foreach (var r in new[] { "Lib", "App", "Py" }) { Git(Path.Combine(_dir, r), "init", "-q"); Commit(r, "first"); }
 
         _store = new CatalogStore(schema: _schema);
-        await _store.EnsureSchemaAsync();
+        await Database.Schemas.WaitAsync();
+        try { await _store.EnsureSchemaAsync(); }
+        finally { Database.Schemas.Release(); }
         _ex = CodeExtractor.Locate(out var problem) ?? throw new InvalidOperationException(problem);
     }
 
@@ -90,7 +92,9 @@ public static class Vault
         {
             await c.OpenAsync();
             await using var cmd = new Npgsql.NpgsqlCommand($"drop schema if exists {_schema} cascade", c);
-            await cmd.ExecuteNonQueryAsync();
+            await Database.Schemas.WaitAsync();
+            try { await cmd.ExecuteNonQueryAsync(); }
+            finally { Database.Schemas.Release(); }
         }
         foreach (var f in Directory.EnumerateFiles(_dir, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);  // git objects are read-only
         try { Directory.Delete(_dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }

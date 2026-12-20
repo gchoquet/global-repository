@@ -11,6 +11,7 @@ namespace Grepo.Core.Code;
 /// </summary>
 public static class Compact
 {
+    private const int SummaryChars = 160;
     public static string Hits(IEnumerable<CodeHit> hits)
     {
         var sb = new StringBuilder();
@@ -30,6 +31,7 @@ public static class Compact
         if (h.Test) flags.Add("test");
         if (h.Restricted != null) flags.Add($"restricted ({h.Restricted}): derived content is under the same restriction");
         if (flags.Count > 0) parts.Add(string.Join(", ", flags));
+        if (h.Summary != null) parts.Add(OneLine(h.Summary.Length > SummaryChars ? h.Summary[..SummaryChars].TrimEnd() + "…" : h.Summary));
         return string.Join(" | ", parts);
     }
 

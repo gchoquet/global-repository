@@ -27,9 +27,10 @@ public static class McpServer
     private const string Instructions = """
 Global Repository (grepo): a catalog of the user's code, documents and data on this machine. Ask it BEFORE writing a
 helper, a class or a utility: grepo_similar returns the closest existing code with a verdict (adopt = use it as is,
-extend = add to it, build = nothing close) and the reference needed to use it. Give both "name" and "need" (the
-capability in words): a name alone matches name words only. The verdict is a ranking hint: read the candidate before
-adopting it. grepo_find locates symbols by name (typo-tolerant), grepo_members lists a type's members, grepo_refs and
+extend = add to it, check = described like your need: read it, build = nothing close) and the reference needed to use
+it. Give both "name" and "need": a name alone matches name words only; the need (a capability or the whole task in
+words) is matched against what each routine's own comment says. The verdict is a ranking hint: read the candidate
+(its "summary" and signature) before adopting it. grepo_find locates symbols by name (typo-tolerant), grepo_members lists a type's members, grepo_refs and
 grepo_tests_for show usage and tests, grepo_phrases maps words of a request to identifiers. Before adding a package,
 ask grepo_library (which library the user's code already uses for .docx, .xlsx, .pdf and similar, at which version)
 and grepo_packages (versions in use, drift). Before moving, renaming or deleting a folder or file, ask grepo_used_by
@@ -84,12 +85,12 @@ Full guide: docs/agents.md in the Global Repository folder.
 
     private static JsonArray Tools() => new(
         Tool("grepo_similar",
-            "Is there already something like this? Give a planned member name (and optionally its signature) or a capability in words. Returns existing symbols ranked with a verdict per rule 1a: adopt (same name, compatible parameters: use it), extend (close: add an overload, member or extension to that type), build (nothing close). Call this before writing a helper.",
+            "Is there already something like this? Give a planned member name (and optionally its signature) or a capability in words. Returns existing symbols ranked with a verdict per rule 1a: adopt (same name, compatible parameters: use it), extend (close: add an overload, member or extension to that type), check (its comment or words match the need: read it before writing a new one), build (nothing close). A need can be a whole task sentence. Call this before writing a helper.",
             Scoped(new JsonObject
             {
                 ["name"] = P("string", "Planned member or type name, e.g. ConvertPressure or Units.ToPsi."),
                 ["signature"] = P("string", "Planned signature, e.g. \"double ToPsi(double kpa)\"; the parameter count is compared."),
-                ["need"] = P("string", "The capability in words when there is no name yet, e.g. \"read a docx table\"."),
+                ["need"] = P("string", "The job in words, short or a whole task sentence, e.g. \"read a docx table\"; matched against names and doc comments."),
             })),
         Tool("grepo_find", "Find a symbol (type, method, function, property) by name or partial name; typo-tolerant. 'Type.Member' narrows by container. Each hit carries 'note': what its file is (doc comment, what it defines).",
             Scoped(new JsonObject { ["name"] = P("string", "Name or partial name."), ["kind"] = P("string", "Optional kind: class, method, function, interface, property, ...") }), "name"),

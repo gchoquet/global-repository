@@ -58,7 +58,9 @@ public static class Program
             Git(P(r), "commit", "-q", "-m", "first");
         }
         _store = new CatalogStore(schema: _schema);
-        await _store.EnsureSchemaAsync();
+        await Database.Schemas.WaitAsync();
+        try { await _store.EnsureSchemaAsync(); }
+        finally { Database.Schemas.Release(); }
     }
 
     public async Task DisposeAsync()
@@ -68,7 +70,9 @@ public static class Program
         {
             await c.OpenAsync();
             await using var cmd = new Npgsql.NpgsqlCommand($"drop schema if exists {_schema} cascade", c);
-            await cmd.ExecuteNonQueryAsync();
+            await Database.Schemas.WaitAsync();
+            try { await cmd.ExecuteNonQueryAsync(); }
+            finally { Database.Schemas.Release(); }
         }
         foreach (var d in new[] { _dir, ScipIndexer.WorkDirFor(_dir) })
         {

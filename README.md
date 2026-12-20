@@ -17,7 +17,7 @@ folder to the Windows Recycle Bin when you click "recycle", after checking it ag
   unit ("burst pressure psig"); profiles only, never cell values. Each spreadsheet gets a one-line summary of what it
   is for, from its own title and labels, or (when those do not say) from a language model running on this machine,
   marked "[AI]", written only while the GPU is idle (needs Ollama; optional).
-- **Reuse code instead of rewriting it**: "is there already something like this?" (adopt / extend / build), where a
+- **Reuse code instead of rewriting it**: "is there already something like this?" (adopt / extend / check / build, asked by name or by the job in words), where a
   symbol is used, its tests, which library your code already uses for .docx or .xlsx, and whether the project you are
   working in can already reference it.
 - **Know what depends on what**: packages and versions in use, project references, paths written in code and
@@ -295,6 +295,8 @@ grepo search "measurment units"            find by name (typos are fine)
 grepo docs "cathodic protection criteria"  documents containing a phrase
 grepo data "wall thickness"                spreadsheets and tables with such columns
 grepo similar --name ToPsi --need "convert pressure units" --from D:\MyRepo\src
+grepo describe export --repo D:\MyRepo      requests for a local model: plain-word descriptions for find-by-need
+grepo describe import answers.jsonl        store the model's answers
 grepo used-by D:\MeasurementUnits         what points at a folder, before moving or deleting it
 grepo leftovers                            leftover folders with a recommended action
 grepo branches                             unmerged and unpushed work in every repository

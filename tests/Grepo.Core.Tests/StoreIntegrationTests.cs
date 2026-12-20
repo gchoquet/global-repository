@@ -52,7 +52,9 @@ public sealed class StoreIntegrationTests : IAsyncLifetime
         await inner.WaitForExitAsync();
 
         _store = new CatalogStore(schema: _schema);
-        await _store.EnsureSchemaAsync();
+        await Database.Schemas.WaitAsync();
+        try { await _store.EnsureSchemaAsync(); }
+        finally { Database.Schemas.Release(); }
     }
 
     public async Task DisposeAsync()
@@ -62,7 +64,9 @@ public sealed class StoreIntegrationTests : IAsyncLifetime
         {
             await c.OpenAsync();
             await using var cmd = new Npgsql.NpgsqlCommand($"drop schema if exists {_schema} cascade", c);
-            await cmd.ExecuteNonQueryAsync();
+            await Database.Schemas.WaitAsync();
+            try { await cmd.ExecuteNonQueryAsync(); }
+            finally { Database.Schemas.Release(); }
         }
         try { Directory.Delete(_dir, true); } catch (IOException) { }
     }

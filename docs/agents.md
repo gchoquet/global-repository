@@ -18,7 +18,7 @@ lines, signatures and evidence, and the agent opens the file itself when it need
 
 | Before you... | Call | You get |
 |---|---|---|
-| write a helper, class or utility | `grepo_similar` (name **and** need) | existing candidates with a verdict: adopt / extend / build |
+| write a helper, class or utility | `grepo_similar` (name **and** need) | existing candidates with a verdict: adopt / extend / check / build |
 | use or change a symbol | `grepo_refs`, `grepo_tests_for`, `grepo_members` | every use (with enclosing method), the tests that exercise it, the type's members |
 | add a package for a file format | `grepo_library` | the library the user's code already uses, versions, entry points, the user's own wrappers |
 | add or bump a package | `grepo_packages` (`drift: true`) | versions in use per repository; packages used at several versions |
@@ -95,7 +95,7 @@ All tools are read-only (`readOnlyHint: true`, `openWorldHint: false`). Argument
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `grepo_similar` | `name`, `signature`, `need` (at least one), common | `{verdict, why, candidates[]}`; each candidate has its own `verdict` and `score` (0-1) |
+| `grepo_similar` | `name`, `signature`, `need` (at least one), common | `{verdict, why, candidates[]}`; each candidate has its own `verdict`, `score` (0-1) and `summary` (its own doc comment) |
 | `grepo_find` | `name` (required; `Type.Member` narrows), `kind`, common | hits (definitions) |
 | `grepo_members` | `type` (`Namespace.Type` allowed) or `types` (several, one call), common | the type and its members; with `types`, an answer per type (compact: a `## Type` section each, "(not found)" when none) |
 | `grepo_refs` | `symbol` (required), common | `{symbol, precision, definitions[], total, byRepo, references[], note}` |
@@ -126,6 +126,7 @@ Fields on code hits:
 | `repo`, `commit`, `stale` | the partition the hit is in, the commit indexed, and `stale: true` when HEAD moved since indexing (checked at query time). **Stale means: open the file and check before relying on the line.** |
 | `dirty` | `true` when the file on disk is no longer the one indexed: saved since (committed or not) or deleted. `stale` covers commits only. Absent when the file is unchanged. Open the file before relying on the line |
 | `path`, `line`, `signature`, `kind`, `container`, `lang` | where it is and what it is |
+| `summary` | the definition's own doc comment or docstring (up to 600 characters, secrets redacted), when it has one. From a restricted file it is restricted like the file: the hit says so |
 | `precision` | on a definition: always `syntax` (tree-sitter). On a reference: `compiler` (C#/VB with an exact index: the compiler resolved this use to this symbol) or one of the syntax labels below |
 | `match` | why it matched, in words |
 | `reference` | with `from`: whether your code can already use it, or what to add. With a project-level `from` (C#/VB): `present: same project`; `present: project reference in <asker.csproj>:<line>`; `present: through <B.csproj> -> <D.csproj>` (transitive); `present: package <id> <version> in <project>:<line>`; `needed: project reference from <asker.csproj> to <target.csproj>` (same repository; "(or its package)" for another); `needed: InternalsVisibleTo("<asker>") in <target.csproj>` (an internal type); `needed: written in <lang>, not callable from <asker>`. Paths inside your repository are repository-relative with `/`. At repository level: `present: same repository (project not known ...)`, `present: project reference in <file>:<line> (project not known ...)`, `needed: ...` as before |
@@ -149,7 +150,9 @@ Reference precision labels:
 Verdicts (`grepo_similar`):
 
 - `adopt`: same name and compatible parameters, or every word of the need in its name, type or file. Use it as is.
-- `extend`: close (score about 0.5 or more). Add an overload, member or extension to that type rather than a copy.
+- `extend`: close (about half the words, or more, in a name). Add an overload, member or extension to that type rather than a copy.
+- `check`: found by `need`: its comment and words match, its name does not show it. **Read the candidates before writing
+  a new one.** A caller that only acts on `adopt` and `extend` will miss most of what a need finds.
 - `build`: nothing close. Writing new code is justified, and the answer is your evidence.
 
 Link states: `catalogued` (the target is in the catalog), `exists (not catalogued)`, `broken` (its folder exists,
@@ -178,7 +181,11 @@ the file does not), `not on this machine` (another user's profile or machine), `
 
 Found while writing this guide, with real queries:
 
-1. **`similar` with a name only matches name words.** `{"name":"ToPsi","from":"D:\\GasCalc"}` returns
+1. **A need finds only what is described.** `need` is matched (no model at query time) against the words of each
+   definition's name, type, file and own doc comment; a routine with no comment is found by its names only, and a
+   synonym the comment does not use is not matched. A short capability phrase ("resolve a safe absolute path") does
+   much better than a whole task sentence: ask with the phrase when you can, one job per call. A `name` alone still
+   matches name words only: `{"name":"ToPsi","from":"D:\\GasCalc"}` returns
    `HeaderDropGasModel.DropPsi` and `PressureHeadConversionsModel.PressurePsi` as "extend"; it does not surface
    the MeasurementUnits `Pressure` type. Adding `"need":"convert pressure units"` does (`UnitConverter.Convert`,
    `MeasurementUnits.Pressure`, score 0.67). **Always give `need` as well as `name`:** both are searched and the candidates merged (better verdict first, then score), so `{"name":"ToPsi","need":"convert pressure units"}` puts `UnitConverter` and `Pressure` first.
@@ -211,6 +218,26 @@ Found while writing this guide, with real queries:
    every 30 minutes. A result can still lag a save by seconds, and `stale` covers commits only.
 
 ## 8. Recipes
+
+**Task runner: before planning** (the runner makes this call itself; no model is involved)
+
+```
+tools/call grepo_similar  {"need": "<one job, a short phrase>", "from": "<repository root>", "limit": 8}
+→ {"verdict", "why", "from", "candidates": [{"symbol", "container", "path", "line", "signature", "summary",
+     "verdict", "score", "reference", "accessibility", "stale", "restricted"}]}
+```
+
+- Command line, same answer plus `ms`: `grepo similar --need "<phrase>" --from <root> --limit 8`.
+- Keep candidates whose `verdict` is `adopt`, `extend` **or `check`** and whose `reference` starts with `present`; put
+  `signature` and `summary` in front of the planner. Dropping `check` drops most of what a need finds.
+- One job per call. A short phrase does far better than a whole task text (phase 9 in the Roadmap has the numbers) and
+  answers in about 0.1 s; a 50-word text takes about 1 s.
+- `limit` counts before your filter: ask for 8 and cut afterwards.
+
+**Descriptions** make a need match words the comments do not use. They are written by the user's local model, on
+request: `grepo describe export --repo <folder> --out req.jsonl` writes `{"id","system","user"}` lines; run them
+through any model on the machine; `grepo describe import answers.jsonl` reads `{"id","text"}` lines back. Export
+again after code changes: only definitions without a description are asked for.
 
 **Planner: before planning a change in repository R**
 

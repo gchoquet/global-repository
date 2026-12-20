@@ -1,0 +1,173 @@
+using System.Diagnostics;
+using Grepo.Core.Code;
+using Grepo.Core.Store;
+
+namespace Grepo.Core.Tests;
+
+public class SymbolTextTests
+{
+    private static string? Summary(string code, int line, string lang = "csharp") => SymbolText.Summary(code.Split('\n'), line, lang);
+
+    [Fact]
+    public void Summary_is_the_comment_above_past_attributes_with_tags_removed()
+    {
+        const string code = "class C\n{\n    /// <summary>Keeps a value inside <see cref=\"Limits\"/>.</summary>\n    [Obsolete]\n    int Clamp(int v) => v;\n\n    int Other(int v) => v;\n}";
+        Assert.Equal("Keeps a value inside Limits.", Summary(code, 5));
+        Assert.Null(Summary(code, 7));                                        // a blank line: the comment is not this one's
+    }
+
+    [Fact]
+    public void Summary_reads_block_comments_and_python_docstrings()
+    {
+        Assert.Equal("Adds the two amounts together.", Summary("/**\n * Adds the two amounts together.\n */\nfunction add(a, b) {}", 4, "javascript"));
+        Assert.Equal("Turns kilopascals into pounds per square inch.",
+            Summary("def to_psi(kpa,\n           digits=2):\n    \"\"\"Turns kilopascals into pounds per square inch.\"\"\"\n    return kpa", 1, "python"));
+        Assert.Null(Summary("int total; /* running */\nint Next() => 1;", 2));
+    }
+
+    [Fact]
+    public void Summary_is_redacted()
+    {
+        var s = Summary("// sign in with password=hunter2 first\nvoid Connect() {}", 2);
+        Assert.Contains("[redacted]", s);
+        Assert.DoesNotContain("hunter2", s);
+    }
+
+    [Fact]
+    public void Search_terms_weigh_the_name_and_drop_filler()
+    {
+        var terms = CatalogStore.SearchTerms("ToPsi", "Pressure", @"C:\x\Converters.cs", "Changes the unit of a reading.");
+        Assert.Equal(SymbolText.NameWeight, terms.Count(t => t == "psi"));
+        Assert.Equal(1, terms.Count(t => t == "pressure"));
+        Assert.Contains("unit", terms);
+        Assert.DoesNotContain("the", terms);
+    }
+}
+
+/// <summary>Phase 9 end to end: a job described in words that are in no name finds the routine by its own comment.</summary>
+public sealed class FindByNeedIntegrationTests : IAsyncLifetime
+{
+    private readonly string _schema = "t_" + Guid.NewGuid().ToString("N")[..12];
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "grepo-need-" + Guid.NewGuid().ToString("N")[..8]);
+    private CatalogStore _store = null!;
+
+    private void W(string rel, string text)
+    {
+        var p = Path.Combine(_dir, rel);
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllText(p, text);
+    }
+
+    private void Git(params string[] args)
+    {
+        var psi = new ProcessStartInfo("git") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "-C", Path.Combine(_dir, "App"), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false" }.Concat(args))
+            psi.ArgumentList.Add(a);
+        using var p = Process.Start(psi)!;
+        p.StandardOutput.ReadToEnd();
+        p.WaitForExit();
+        Assert.True(p.ExitCode == 0, $"git {string.Join(' ', args)}: {p.StandardError.ReadToEnd()}");
+    }
+
+    public async Task InitializeAsync()
+    {
+        W(@"App\App.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>");
+        W(@"App\Guard.cs", """
+namespace Demo;
+public static class Guard
+{
+    /// <summary>Gives the full location for a relative entry, refusing one that would climb outside the base folder.</summary>
+    public static string Under(string root, string relative) => root + relative;
+
+    /// <summary>Reads a settings value.</summary>
+    public static string Lookup(string key) => key;
+}
+""");
+        W(@"App\Client-NDA\Tariff.cs", """
+/// <summary>Works out the demurrage owed for a late vessel.</summary>
+public static class Tariff { public static double Owed(int days) => days; }
+""");
+        Git("init", "-q"); Git("add", "-A"); Git("commit", "-q", "-m", "first");
+        _store = new CatalogStore(schema: _schema);
+        await Database.Schemas.WaitAsync();
+        try { await _store.EnsureSchemaAsync(); }
+        finally { Database.Schemas.Release(); }
+        var root = await _store.AddRootAsync(_dir);
+        await _store.ScanRootAsync(root, Array.Empty<string>());
+        var ex = CodeExtractor.Locate(out var problem) ?? throw new InvalidOperationException(problem);
+        await _store.IndexCodeAsync(ex);
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _store.DisposeAsync();
+        await using (var c = new Npgsql.NpgsqlConnection(CatalogStore.DefaultConnection + ";Pooling=false"))
+        {
+            await c.OpenAsync();
+            await using var cmd = new Npgsql.NpgsqlCommand($"drop schema if exists {_schema} cascade", c);
+            await Database.Schemas.WaitAsync();
+            try { await cmd.ExecuteNonQueryAsync(); }
+            finally { Database.Schemas.Release(); }
+        }
+        foreach (var f in Directory.EnumerateFiles(_dir, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+        try { Directory.Delete(_dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+    }
+
+    [Fact]
+    public async Task A_need_in_other_words_than_the_name_finds_the_routine_by_its_comment()
+    {
+        var from = Path.Combine(_dir, "App");
+        // a whole task sentence, sharing no word with the member's name
+        var a = await _store.SimilarAsync(null, null,
+            "a tool gets a relative file name and must return the absolute location, refusing anything that escapes the folder", from);
+        Assert.Equal("Under", a.Candidates[0].Symbol);
+        Assert.Equal("check", a.Verdict);                                     // the name gives no ground for adopt or extend
+        Assert.StartsWith("Gives the full location", a.Candidates[0].Summary);
+        Assert.Contains("Gives the full location", Compact.Similar(a));
+
+        // one shared word is not a match worth reading; no shared word is no candidate at all
+        Assert.Equal("build", (await _store.SimilarAsync(null, null, "render a settings dialog", from)).Verdict);
+        Assert.Empty((await _store.SimilarAsync(null, null, "zzz qqq", from)).Candidates);
+
+        // a restricted file's comment comes with the marking
+        var t = (await _store.SimilarAsync(null, null, "demurrage for a late vessel", from)).Candidates[0];
+        Assert.Equal("NDA", t.Restricted);
+        Assert.Contains("restricted (NDA)", t.Match);
+    }
+
+    [Fact]
+    public async Task Descriptions_written_by_a_local_model_are_searched_and_survive_a_reparse()
+    {
+        var from = Path.Combine(_dir, "App");
+        const string need = "fetch a configuration option for the program";
+        Assert.DoesNotContain("[AI]", (await _store.SimilarAsync(null, null, need, from)).Candidates.FirstOrDefault()?.Summary ?? "");
+
+        // requests: one per describable definition, restricted code left out unless asked for
+        var requests = new StringWriter();
+        var done = await _store.ExportDescriptionsAsync(_dir, requests);
+        Assert.Equal(1, done.RestrictedLeftOut);                              // Tariff and Owed share one line: one request
+        Assert.DoesNotContain("demurrage", requests.ToString());
+        var lines = requests.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => System.Text.Json.JsonDocument.Parse(l).RootElement).ToList();
+        Assert.Equal(done.Requests, lines.Count);
+        var lookup = lines.Single(l => l.GetProperty("user").GetString()!.Contains("string Lookup(", StringComparison.Ordinal)
+                                       && !l.GetProperty("user").GetString()!.Contains("static class Guard", StringComparison.Ordinal));
+
+        // a comment would win over a description as the text shown; the words of both are searched
+        var answer = System.Text.Json.JsonSerializer.Serialize(new { id = lookup.GetProperty("id").GetString(), text = "Fetches one configuration option of the program by its key." });
+        var got = await _store.ImportDescriptionsAsync(new StringReader(answer + "\n{\"id\":\"x\",\"text\":null}\nnot json\n"), "test-model");
+        Assert.Equal((1, 1, 2), (got.Descriptions, got.Definitions, got.Unusable));
+        var hit = (await _store.SimilarAsync(null, null, need, from)).Candidates[0];
+        Assert.Equal(("Lookup", "check"), (hit.Symbol, hit.Verdict));
+        Assert.Equal("Reads a settings value.", hit.Summary);
+
+        // the file changes elsewhere: it is parsed again, and the description of the unchanged routine comes back
+        W(@"App\Guard.cs", File.ReadAllText(Path.Combine(from, "Guard.cs")) + "\npublic static class Later { }\n");
+        var ex = CodeExtractor.Locate(out var problem) ?? throw new InvalidOperationException(problem);
+        Assert.Equal(1, (await _store.IndexCodeAsync(ex)).Sum(r => r.Parsed));
+        Assert.Equal("Lookup", (await _store.SimilarAsync(null, null, need, from)).Candidates[0].Symbol);
+        var again = new StringWriter();
+        await _store.ExportDescriptionsAsync(_dir, again);
+        Assert.DoesNotContain("string Lookup(string key) => key;\\n\"", again.ToString());
+        Assert.DoesNotContain(lookup.GetProperty("id").GetString()!, again.ToString());
+    }
+}

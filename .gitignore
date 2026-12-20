@@ -40,3 +40,6 @@ Spike/
 
 # This machine's extra folder rules (tool-specific names)
 local-rules.txt
+
+# Private handoff notes for the agent maintaining this repository
+HANDOFF.md

@@ -20,7 +20,7 @@ string[] Positional(string[] a) {
     return l.ToArray();
 }
 static bool IsBool(string flag) => flag is "--no-provisional" or "--restricted" or "--unrestricted" or "--backup" or "--no-hash"
-    or "--folders" or "--all" or "--show-build" or "--show-ignored" or "--full" or "--agent" or "--no-precise" or "--drift" or "--broken" or "--refresh" or "--no-docs" or "--staged" or "--confirm" or "--history" or "--no-build" or "--no-load" or "--preview" or "--git-plan" or "--replace";
+    or "--folders" or "--all" or "--show-build" or "--show-ignored" or "--full" or "--agent" or "--no-precise" or "--drift" or "--broken" or "--refresh" or "--no-docs" or "--staged" or "--confirm" or "--history" or "--no-build" or "--no-load" or "--preview" or "--git-plan" or "--replace" or "--include-restricted";
 int IntOpt(string[] a, string name, int dflt) => int.TryParse(Opt(a, name), out var v) ? v : dflt;
 
 if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
@@ -57,6 +57,7 @@ other languages matched by name):
   grepo members <type> | grepo refs <symbol> | grepo tests-for <symbol>      (same --scope / --from)
   grepo similar --name <member> [--signature "<sig>"] | --need "<capability in words>"  [--from <repo path>]
                                                   closest existing code with a verdict: adopt, extend or build (rule 1a)
+  grepo describe export --repo <folder> [--out f] | import <f>   plain-word descriptions, written by a local model
   grepo phrases "<request text>" [--from <repo path>]
   --agent                                         agent view: restricted results carry their handling marking
   grepo library ".docx" | "read pdf"              which libraries handle a file type: repos, versions, entry points, wrappers
@@ -280,6 +281,28 @@ try
                 Opt(rest, "--from"), Opt(rest, "--scope"), IntOpt(rest, "--limit", 10));
             Out(new { ms = Math.Round(sw.Elapsed.TotalMilliseconds, 1), a.Verdict, a.Why, a.From, a.Candidates });
             return 0;
+        }
+        case "describe":
+        {
+            // plain-word descriptions for find-by-need: grepo writes the requests, a model on this machine answers them
+            var args2 = Positional(rest).ToList();
+            if (args2 is ["export"] && Opt(rest, "--repo") is { } under)
+            {
+                var path = Opt(rest, "--out") ?? "describe-requests.jsonl";
+                DescribeExport done;
+                await using (var w = new StreamWriter(path))
+                    done = await store.ExportDescriptionsAsync(under, w, Flag(rest, "--include-restricted"), IntOpt(rest, "--limit", int.MaxValue));
+                Out(new { requests = done.Requests, file = Path.GetFullPath(path), done.RestrictedLeftOut, done.RestrictedIncluded,
+                    note = done.RestrictedIncluded > 0 ? "the file holds restricted code: keep it, and the answers, in a restricted folder" : null });
+                return 0;
+            }
+            if (args2 is ["import", var answers])
+            {
+                using var from = new StreamReader(answers);
+                Out(await store.ImportDescriptionsAsync(from, Opt(rest, "--model")));
+                return 0;
+            }
+            return Fail("usage: grepo describe export --repo <folder> [--out <file>] [--limit n] [--include-restricted]  |  grepo describe import <answers.jsonl> [--model <name>]", 2);
         }
         case "phrases":
         {

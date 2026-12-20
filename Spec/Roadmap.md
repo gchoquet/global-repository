@@ -352,6 +352,86 @@ exact pass (minutes) cannot pause midway; content extraction for documents arriv
   compendium / RAG feeds (3c), Orchestrator measurement (acceptance 5).
 - Optional: USN journal speed-up; Avalonia UI on the same API.
 
+## Phase 9 — "Find it by need" (requested by the owner 2026-12-20; ahead of the other open items)
+
+Usable result: **an agent that describes a job in its own words is shown the existing routine, and is asked at the right
+moment whether it wanted to or not.** Any LLM that speaks MCP can use it.
+
+**Evidence (2026-12-20).** 15 one-method tasks, each with an existing documented helper that the wording does not name.
+`grepo_similar`, given each whole task sentence as `need`, had the expected helper in its top 8 for **0 of 15** (3 returned
+a related one). The tool expects a planned name or short capability, so that is not yet a fair baseline. In the same test,
+matching the request's words against summaries found 4; a local model choosing from a one-line catalog of 759 helpers
+found 14; given the right helper, two local models called it 14 of 15 times. Finding it is the gap.
+
+1. **Matching by meaning.** First a fair baseline: the 15 tasks as short capability phrases. Then spike plain-word
+   descriptions per symbol, in the words a caller would use, written once by a local model and searched with the
+   existing fuzzy/full-text search. Compare with a model choosing from a narrowed catalog. Spike with numbers before
+   building. Descriptions of restricted files carry the restriction.
+2. **Trigger.** The search runs as a fixed step instead of relying on an instruction: a hook for coding agents that
+   fires before a new routine is written, and a documented call a task runner can make before planning. A hook is
+   installed only with the owner's go.
+
+**Acceptance.** On the 15 tasks, the expected helper is in the top 8 for clearly more than the fair baseline (target 12),
+query p95 stays under 0.5 s with no model call at query time, and the trigger is shown firing on a real edit.
+
+### Built 2026-12-20
+
+- **Why a whole task sentence found nothing.** A need was matched against the words of symbol *names* only; no
+  definition's comment was searched at all, and a long sentence's filler words filled the candidate list.
+- **A need now searches what each definition says about itself**: name (counted three times), type, file, its own doc
+  comment or docstring, and a plain-word description when one was written. One query, BM25 ranking in SQL, no model.
+  A routine the asker cannot call ranks after one it can. New verdict `check` (found by need, not by name: read it);
+  `adopt` and `extend` keep their old meaning. Hits carry `summary`; a restricted file's hit carries its marking.
+- **Descriptions** (`grepo describe export` / `import`): grepo writes one request per public definition, a model on
+  this machine answers, grepo reads the answers. Kept by a key of the code and its comment, so a re-parse or a move
+  keeps them and a change asks again. Restricted files are left out of requests unless asked for.
+
+**Measured** (expected routine in the top 8 of `grepo_similar`, of 15; evidence with names in `private-issues/`, P-001).
+Phrases and sentences: a short capability phrase written by a model from the task, and the whole task sentence.
+Set A is the 15 tasks above (another repository). Set B is 15 public static methods drawn at random from this
+repository, each task written by a model from the code with its comments removed; no ranking rule or prompt was
+changed after seeing it.
+
+| | before | doc comments | with descriptions |
+|---|---|---|---|
+| set A, phrase | 4 | 8 | **12** |
+| set A, sentence | 0 | 3 | 7 |
+| set B, phrase | 4 | 5 | 8 |
+| set B, sentence | 2 | 4 | 12 |
+
+- **Latency** (MCP, warm, 165k definitions): phrases p95 0.16 s; 18-word sentences p95 0.47 s; **50-word sentences
+  median 0.64 s, p95 0.85 s on a quiet machine (1.4 s on a busy one): over the 0.5 s target.** The cost grows with the
+  number of distinct words.
+- **Limits of the measurement.** 30 tasks, two repositories, one phrasing each. In set A only that repository's
+  definitions had descriptions (other catalogued code had comments only), which favours it. Requests were written by one
+  local model and descriptions by another; neither saw the other's text.
+- **Open:** (a) descriptions are not written automatically: after code changes, export and import again; an idle-GPU
+  background pass like the spreadsheet summaries is the next step; (b) the latency of very long needs; (c) the hook for
+  coding agents is **deferred** (owner 2026-12-20: see how the call performs in a task runner first); (d) a runner that
+  keeps only `adopt` and `extend` sees little of this (set A: 3 of 15 phrases and 0 of 15 sentences pass that filter;
+  12 and 4 with `check` kept, in its top 5).
+- **Tests:** under a full parallel run, one of the new tests failed about 1 run in 4 with a client-side socket abort
+  from the database ("Exception while reading from stream"); it passes alone (10 of 10). Cause not found.
+- **Rough edge found installing:** `Install-Grepo.ps1` reported a changed launcher (which needs every grepo process
+  stopped) although its source had not changed (seen twice more the same day), probably because the launcher build is not byte-for-byte repeatable.
+  The new version was installed beside the old ones and only the tray restarted. The script should compare sources or
+  versions, not file hashes.
+
+## Design item: off limits, per asking project (owner 2026-12-20; not built, not scheduled)
+
+Which parts of the catalog a model may see, reuse or change, decided by who is asking. To be designed before anything
+is built.
+
+- **Levels.** *Hidden*: never returned in a search or a suggestion, and file tools refuse it. *Look, don't copy*:
+  readable and marked, not offered for reuse. *Look, don't touch*: readable and reusable, not editable. Today grepo has
+  part of the second (restriction markings, a handling note) and records secrets files by name only.
+- **Per asking project.** One project may use a library another must never see.
+- **Per asker.** A local model may see what a cloud model should not: what a cloud model reads leaves the machine.
+- **A hidden result says something was withheld**, without contents, so the model does not conclude nothing exists and
+  write its own copy.
+- **One list, enforced where the reading happens.** grepo controls only what grepo returns. Enforcement belongs in the
+  tools of whatever runs the model (a task runner's guard layer, a coding agent's deny rules), all fed from the one list.
+
 ## Publish — public repository (owner 2026-11-30)
 
 grepo goes public only when all three hold:
@@ -363,7 +443,10 @@ grepo goes public only when all three hold:
    this one; a README for a stranger (what it is, setup, the first three things to try).
 3. **An offsite backup.** The code exists somewhere other than this PC before (and independent of) going public.
 
-Not started. Phase 5's future enhancements and phase 8 are not needed for it.
+**Published 2026-11-30:** https://github.com/gchoquet/global-repository, one fresh first commit (no earlier history),
+committed with the GitHub no-reply address; checked before (`tools/Check-Public.ps1`, `grepo check --staged`) and
+after (a fresh clone scanned against the deny list). Still open: try the README on a clean machine. Phase 5's future
+enhancements and phase 8 were not needed for it.
 
 ## Status
 
@@ -379,4 +462,5 @@ Not started. Phase 5's future enhancements and phase 8 are not needed for it.
 | 5b | **Built 2026-11-29**: leftover folders, branches, tray |
 | 6 | **In progress**: markings (2026-11-29), speed bench and speed acceptance closed (2026-11-30), dependencies before removal and family tree step 1 with undo (2026-11-30), versioned install (2026-11-30). Per-row actions, notes and the exact git plan built 2026-11-30; replacement check (step 2a, read-only) built 2026-11-30. Repointing documents (step 2b) tabled until dogfooding shows a need. Not built (owner: only if it adds value): backup gate, tombstones, change feed, domains, synonyms, agents' proposals queue |
 | 8 | not started |
-| Publish | not started: three gates (sensitive information removed, useful to others, offsite backup) |
+| 9 | **Matching by need built 2026-12-20** (phrases 4→12 of 15 with descriptions, 4→8 with comments alone). Open: automatic descriptions, latency of very long needs; hook deferred |
+| Publish | **Public 2026-11-30** (github.com/gchoquet/global-repository); README not yet tried on a clean machine |

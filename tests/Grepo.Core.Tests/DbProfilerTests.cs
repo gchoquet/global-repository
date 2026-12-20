@@ -58,7 +58,9 @@ create view long_cuts as select * from cut where length_in > 5;";
     {
         var schema = "t_" + Guid.NewGuid().ToString("N")[..12];
         await using var store = new CatalogStore(schema: schema);
-        await store.EnsureSchemaAsync();
+        await Database.Schemas.WaitAsync();
+        try { await store.EnsureSchemaAsync(); }
+        finally { Database.Schemas.Release(); }
         await using (var c = new Npgsql.NpgsqlConnection(CatalogStore.DefaultConnection + ";Pooling=false"))
         {
             await c.OpenAsync();
@@ -80,7 +82,9 @@ create table {schema}.reading(id bigint primary key, station_id int references {
             await using var c = new Npgsql.NpgsqlConnection(CatalogStore.DefaultConnection + ";Pooling=false");
             await c.OpenAsync();
             await using var cmd = new Npgsql.NpgsqlCommand($"drop schema if exists {schema} cascade", c);
-            await cmd.ExecuteNonQueryAsync();
+            await Database.Schemas.WaitAsync();
+            try { await cmd.ExecuteNonQueryAsync(); }
+            finally { Database.Schemas.Release(); }
         }
     }
 }

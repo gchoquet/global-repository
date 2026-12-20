@@ -81,7 +81,9 @@ public class WordDoc
             Git(P(r), "commit", "-q", "-m", "first");
         }
         _store = new CatalogStore(schema: _schema);
-        await _store.EnsureSchemaAsync();
+        await Database.Schemas.WaitAsync();
+        try { await _store.EnsureSchemaAsync(); }
+        finally { Database.Schemas.Release(); }
     }
 
     public async Task DisposeAsync()
@@ -91,7 +93,9 @@ public class WordDoc
         {
             await c.OpenAsync();
             await using var cmd = new Npgsql.NpgsqlCommand($"drop schema if exists {_schema} cascade", c);
-            await cmd.ExecuteNonQueryAsync();
+            await Database.Schemas.WaitAsync();
+            try { await cmd.ExecuteNonQueryAsync(); }
+            finally { Database.Schemas.Release(); }
         }
         foreach (var f in Directory.EnumerateFiles(_dir, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
         try { Directory.Delete(_dir, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }

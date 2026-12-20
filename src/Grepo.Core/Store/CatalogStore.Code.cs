@@ -23,7 +23,7 @@ public sealed record CodeIndexResult(string Repo, string? Commit, int Files, int
 public sealed record CodeHit(string Repo, string? Commit, bool Stale, string Path, int Line, string Symbol, string Kind,
     string? Container, string? Signature, string Lang, string Precision, string Match, string? Reference,
     string? Restricted, int Uses, bool Test, int Copies = 1, string? Verdict = null, double Score = 0, string? Note = null,
-    string? Accessibility = null, bool? Dirty = null, string? Status = null, bool? Master = null);
+    string? Accessibility = null, bool? Dirty = null, string? Status = null, bool? Master = null, string? Summary = null);
 
 public sealed record CodeRef(string Repo, string Path, int Line, bool Test, string? In, string? Restricted,
     string Precision = "syntax", string? Of = null);
@@ -73,6 +73,15 @@ create index if not exists code_symbol_lname on code_symbol(lower(name));
 create index if not exists code_symbol_lcont on code_symbol(lower(container)) where container is not null;
 create index if not exists code_symbol_words on code_symbol using gin(words);
 create index if not exists code_symbol_trgm on code_symbol using gin(lower(name) gin_trgm_ops);
+-- find by need (phase 9): the definition's own comment, and every word it can be found by (repeats kept, as a weight)
+alter table code_symbol add column if not exists summary text;
+alter table code_symbol add column if not exists terms text[];
+create index if not exists code_symbol_terms on code_symbol using gin(terms);
+-- a local model's plain-word description, kept by a key of the code it describes so a re-parse does not lose it
+alter table code_symbol add column if not exists desc_key text;
+alter table code_symbol add column if not exists description text;
+create index if not exists code_symbol_desc on code_symbol(desc_key) where desc_key is not null;
+create table if not exists code_desc(key text primary key, description text not null, model text, made_at timestamptz not null default now());
 create table if not exists code_ref(file_id bigint not null references code_file(id) on delete cascade, name text not null, line int not null);
 create index if not exists code_ref_file on code_ref(file_id);
 create index if not exists code_ref_lname on code_ref(lower(name));
@@ -407,7 +416,7 @@ where id = @id returning files, symbols, refs, errors", c))
     {
         var files = new Dictionary<long, (string Path, string Lang, bool Test, List<FileNote.Def> Defs)>();
         await using (var cmd = new NpgsqlCommand(@"
-select f.id, f.path, f.lang, f.is_test, s.name, s.kind, s.line, s.container
+select f.id, f.path, f.lang, f.is_test, s.name, s.kind, s.line, s.container, s.end_line, s.sig
 from code_file f left join code_symbol s on s.file_id = f.id
 where f.repo_id = @id and f.note_version <> @v and (f.err is null or f.err = 'partial')", c))
         {
@@ -420,16 +429,19 @@ where f.repo_id = @id and f.note_version <> @v and (f.err is null or f.err = 'pa
                 if (!files.TryGetValue(id, out var f))
                     files[id] = f = (r.GetString(1), r.GetString(2), r.GetBoolean(3), new List<FileNote.Def>());
                 if (!r.IsDBNull(4))
-                    f.Defs.Add(new FileNote.Def(r.GetString(4), r.GetString(5), r.GetInt32(6), r.IsDBNull(7) ? null : r.GetString(7)));
+                    f.Defs.Add(new FileNote.Def(r.GetString(4), r.GetString(5), r.GetInt32(6), r.IsDBNull(7) ? null : r.GetString(7),
+                        r.GetInt32(8), r.IsDBNull(9) ? null : r.GetString(9)));
             }
         }
         if (files.Count == 0) return 0;
         var ids = new List<long>(); var docs = new List<string?>(); var outlines = new List<string?>();
-        var buf = new byte[FileNote.HeadBytes];
+        var buf = new byte[MaxSymbolTextBytes];
+        var symbols = new SymbolRows();
         foreach (var (id, f) in files)
         {
             ct.ThrowIfCancellationRequested();
             string? doc = null;
+            var lines = Array.Empty<string>();
             try
             {
                 int n;
@@ -437,11 +449,16 @@ where f.repo_id = @id and f.note_version <> @v and (f.err is null or f.err = 'pa
                     n = await fs.ReadAtLeastAsync(buf, buf.Length, throwOnEndOfStream: false, ct);
                 var first = f.Defs.Where(d => d.Kind is not ("module" or "namespace" or "variable" or "constant" or "field"))
                     .Select(d => (int?)d.Line).Min();
-                doc = FileNote.Doc(System.Text.Encoding.UTF8.GetString(buf, 0, n), f.Lang, first);
+                var text = System.Text.Encoding.UTF8.GetString(buf, 0, n);
+                doc = FileNote.Doc(text.Length > FileNote.HeadBytes ? text[..FileNote.HeadBytes] : text, f.Lang, first);
+                lines = text.Split('\n');
+                for (int i = 0; i < lines.Length; i++) lines[i] = lines[i].TrimEnd('\r').TrimStart('\uFEFF');
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // gone or locked: outline only
             ids.Add(id); docs.Add(doc); outlines.Add(FileNote.Outline(f.Defs, f.Test));
+            symbols.Add(id, f.Path, f.Lang, f.Defs, lines);
         }
+        await symbols.WriteAsync(c, ct);
         await using (var cmd = new NpgsqlCommand(@"update code_file f set doc = u.d, outline = u.o, note_version = @v
 from unnest(@i, @d, @o) as u(i, d, o) where f.id = u.i", c))
         {
@@ -897,7 +914,7 @@ from code_repo r order by r.path", c);
     private const string SymCols = @"f.repo_id, f.path, s.line, s.name, s.kind, s.container, s.qual, s.sig, f.lang, f.is_test, f.restricted";
 
     private sealed record Raw(int Repo, string Path, int Line, string Name, string Kind, string? Container, string? Qual,
-        string? Sig, string Lang, bool Test, string? Restricted, double Score, string Match, int Overlap = 0, string[]? Words = null);
+        string? Sig, string Lang, bool Test, string? Restricted, double Score, string Match, int Overlap = 0, string[]? Words = null, string? Summary = null);
 
     private static Raw ReadRaw(NpgsqlDataReader r, double score, string match, int overlap = 0, string[]? words = null) => new(
         r.GetInt32(0), r.GetString(1), r.GetInt32(2), r.GetString(3), r.GetString(4), r.IsDBNull(5) ? null : r.GetString(5),
@@ -932,7 +949,7 @@ where lower(r.name) = any(@n) group by 1", c);
         return new CodeHit(s.Repos[x.Repo].Path, s.Repos[x.Repo].Indexed, stale, x.Path, x.Line, x.Name, x.Kind, x.Container,
             x.Sig, x.Lang, "syntax", stale ? match + "; repository moved since indexed (stale)" : match,
             reference ?? ReferenceFor(x, s), restricted, uses.GetValueOrDefault(x.Name.ToLowerInvariant()), x.Test, copies, verdict,
-            Math.Round(score ?? x.Score, 3), Accessibility: AccessOf(x));
+            Math.Round(score ?? x.Score, 3), Accessibility: AccessOf(x), Summary: x.Summary);
     }
 
     public const string ProjectNotKnown = " (project not known; pass a path inside a project for an exact answer)";
@@ -1021,8 +1038,18 @@ where lower(r.name) = any(@n) group by 1", c);
 
     /// <summary>Identical definitions in copies of a repository (a OneDrive copy, a clone) collapse to the best one.</summary>
     private List<CodeHit> Rank(IEnumerable<Raw> raws, Scope s, Dictionary<string, int> uses, int limit,
-        Func<Raw, double> score, Func<Raw, string?>? verdict = null, Func<Raw, int>? verdictRank = null)
+        Func<Raw, double> score, Func<Raw, string?>? verdict = null, Func<Raw, int>? verdictRank = null, bool relative = false)
     {
+        // Nearness, use, tests and variables nudge the order. A need's scores are small shares, so there the nudge is a
+        // proportion of the score (relative); added as is, it would decide the order by itself.
+        double Order(Raw x)
+        {
+            var nudge = (3 - s.Tier(x.Repo)) * 0.05 + Math.Min(uses.GetValueOrDefault(x.Name.ToLowerInvariant()), 10) * 0.01
+                        - (x.Test ? 0.1 : 0) - (x.Kind is "variable" or "field" ? 0.05 : 0);
+            // by need, a routine the asker cannot call as it stands comes after one it can
+            if (relative && Accessibility(x, s.From) != null) nudge -= 0.2;
+            return relative ? score(x) * (1 + nudge) : score(x) + nudge;
+        }
         // With a project-level `from`, what the asking project can already compile against comes first (owner
         // 2026-11-29); `needed` hits stay, as evidence for "extend" or "add a reference".
         return raws
@@ -1034,9 +1061,7 @@ where lower(r.name) = any(@n) group by 1", c);
             })
             .OrderBy(t => verdictRank?.Invoke(t.best) ?? 0)
             .ThenBy(t => s.Graph != null && t.reference?.StartsWith("needed", StringComparison.Ordinal) == true ? 1 : 0)
-            .ThenByDescending(t => score(t.best) + (3 - s.Tier(t.best.Repo)) * 0.05
-                                   + Math.Min(uses.GetValueOrDefault(t.best.Name.ToLowerInvariant()), 10) * 0.01
-                                   - (t.best.Test ? 0.1 : 0) - (t.best.Kind is "variable" or "field" ? 0.05 : 0))
+            .ThenByDescending(t => Order(t.best))
             .ThenBy(t => t.best.Path, StringComparer.OrdinalIgnoreCase).ThenBy(t => t.best.Line)
             .Take(limit)
             .Select(t => ToHit(t.best, s, uses, verdict?.Invoke(t.best), t.copies, score(t.best), t.reference))
@@ -1286,7 +1311,7 @@ order by f.path, r.line limit 2000", c))
         // alone misses an exact name. Both searches, merged: the better verdict first, then the higher score.
         var byName = await SimilarOneAsync(name, signature, null, from, scope, limit);
         var byNeed = await SimilarOneAsync(null, null, need, from, scope, limit);
-        static int VR(string? v) => v switch { "adopt" => 0, "extend" => 1, _ => 2 };
+        static int VR(string? v) => v switch { "adopt" => 0, "extend" => 1, "check" => 2, _ => 3 };
         var merged = byName.Candidates.Concat(byNeed.Candidates)
             .GroupBy(h => (h.Path, h.Line, h.Symbol))
             .Select(g => g.OrderBy(h => VR(h.Verdict)).ThenByDescending(h => h.Score).First())
@@ -1310,50 +1335,58 @@ order by f.path, r.line limit 2000", c))
 
         await using var c = await _ds.OpenConnectionAsync();
         var s = await ScopeAsync(c, from, scope);
-        await using var cmd = new NpgsqlCommand($@"
-select {SymCols}, similarity(lower(s.name), @n)::float8,
-  cardinality(array(select unnest(s.words) intersect select unnest(@toks))), s.words
-from code_symbol s join code_file f on f.id = s.file_id
-where (s.words && @toks or lower(s.name) = @n or (@byName and lower(s.name) % @n)) and {InScope} and not f.is_test
-  and s.kind not in ('variable','field','module','namespace','constant','macro')
-order by 13 desc, 12 desc limit 600", c);
-        cmd.Parameters.AddWithValue("n", n);
-        cmd.Parameters.Add(new NpgsqlParameter("toks", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = toks });
-        cmd.Parameters.AddWithValue("byName", byName);
-        AddFilter(cmd, s);
         var raws = new List<Raw>();
-        await using (var r = await cmd.ExecuteReaderAsync())
+        if (byName)
+        {
+            await using var cmd = new NpgsqlCommand($@"
+select {SymCols}, similarity(lower(s.name), @n)::float8,
+  cardinality(array(select unnest(s.words) intersect select unnest(@toks))), s.words, s.summary
+from code_symbol s join code_file f on f.id = s.file_id
+where (s.words && @toks or lower(s.name) = @n or lower(s.name) % @n) and {InScope} and not f.is_test
+  and s.kind not in {NotAnswers}
+order by 13 desc, 12 desc limit 600", c);
+            cmd.Parameters.AddWithValue("n", n);
+            cmd.Parameters.Add(new NpgsqlParameter("toks", NpgsqlDbType.Array | NpgsqlDbType.Text) { Value = toks });
+            AddFilter(cmd, s);
+            await using var r = await cmd.ExecuteReaderAsync();
             while (await r.ReadAsync())
-                raws.Add(ReadRaw(r, r.GetDouble(11), "", r.GetInt32(12), r.GetFieldValue<string[]>(13)));
+                raws.Add(ReadRaw(r, r.GetDouble(11), "", r.GetInt32(12), r.GetFieldValue<string[]>(13))
+                    with { Summary = r.IsDBNull(14) ? null : r.GetString(14) });
+        }
+        else raws = await ByNeedAsync(c, toks, s, 200);
 
-        // score: by name, the better of word overlap (Jaccard over content words) and trigram similarity; by need, the
-        // share of the need's words found in the symbol, its container or its file name.
+        // score: by name, the better of word overlap (Jaccard over content words) and trigram similarity; by need, how
+        // well the definition's words match the need's (ByNeedAsync).
         double Score(Raw x)
         {
-            if (byName)
-            {
-                if (x.Name.Equals(last, StringComparison.OrdinalIgnoreCase)) return 1.0;
-                var mine = x.Words!.Where(w => !Stop.Contains(w)).ToHashSet();
-                var inter = mine.Intersect(toks).Count();
-                var union = mine.Union(toks).Count();
-                return Math.Max(union == 0 ? 0 : (double)inter / union, x.Score);
-            }
+            if (!byName) return x.Score;
+            if (x.Name.Equals(last, StringComparison.OrdinalIgnoreCase)) return 1.0;
+            var mine = x.Words!.Where(w => !Stop.Contains(w)).ToHashSet();
+            var inter = mine.Intersect(toks).Count();
+            var union = mine.Union(toks).Count();
+            return Math.Max(union == 0 ? 0 : (double)inter / union, x.Score);
+        }
+        // the share of the need's words in the symbol's name, type or file: the only ground for adopt or extend
+        double InName(Raw x)
+        {
             var bag = x.Words!.Concat(CodeWords.Stems(x.Container ?? "")).Concat(CodeWords.Stems(Path.GetFileNameWithoutExtension(x.Path))).ToHashSet();
             return (double)toks.Count(bag.Contains) / toks.Length;
         }
         string Verdict(Raw x)
         {
-            var sc = Score(x);
             string v;
             if (byName && x.Name.Equals(last, StringComparison.OrdinalIgnoreCase))
                 v = wantParams == null || ParamCount(x.Sig) == null || ParamCount(x.Sig) == wantParams ? "adopt" : "extend";
-            else if (!byName && sc >= 1.0 && toks.Length >= 2) v = "adopt";
-            else v = sc >= 0.5 ? "extend" : "build";
+            else if (byName) v = Score(x) >= 0.5 ? "extend" : "build";
+            else if (InName(x) is var share && share >= 1.0 && toks.Length >= 2) v = "adopt";
+            // "check": described like the need, but nothing in its name says so: read it before writing a new one
+            else v = share >= 0.5 ? "extend" : x.Overlap >= Math.Min(2, toks.Length) ? "check" : "build";
             // a match the caller cannot reach is not adoptable as is: expose it (or wrap it) = extend
             return v == "adopt" && Hidden(x) != null ? "extend" : v;
         }
         string? Hidden(Raw x) => Accessibility(x, s.From);
-        int VRank(Raw x) => Verdict(x) switch { "adopt" => 0, "extend" => 1, _ => 2 };
+        // by need the match score orders (only a name holding every word goes first): a half-matching name says less
+        int VRank(Raw x) => Verdict(x) switch { "adopt" => 0, "extend" when byName => 1, "check" when byName => 2, _ => byName ? 3 : 1 };
         var uses = await UsesAsync(c, raws.Select(x => x.Name));
         var scored = raws.Select(x => x with { Match = Why(x) }).ToList();
         string Why(Raw x)
@@ -1368,11 +1401,12 @@ order by 13 desc, 12 desc limit 600", c);
                     $"matches, but it is {h}: make it accessible (or add a public wrapper in {x.Container ?? Path.GetFileName(x.Path)}) rather than a copy",
                 "extend" when byName && x.Name.Equals(last, StringComparison.OrdinalIgnoreCase) =>
                     $"same name, different parameters ({ParamCount(x.Sig)} vs {wantParams}): add an overload to {x.Container ?? "its file"}",
-                "extend" => $"close ({Score(x):F2}): extend {x.Container ?? Path.GetFileName(x.Path)} (overload, member or extension method) rather than a new copy",
+                "check" => $"its words match the need ({Score(x):F2}): read it before writing a new one{where}",
+                "extend" => $"close ({(byName ? Score(x) : InName(x)):F2}): extend {x.Container ?? Path.GetFileName(x.Path)} (overload, member or extension method) rather than a new copy",
                 _ => $"weak ({Score(x):F2})",
             };
         }
-        var hits = await NotedAsync(c, Rank(scored, s, uses, limit, Score, Verdict, VRank));
+        var hits = await NotedAsync(c, Rank(scored, s, uses, limit, Score, Verdict, VRank, relative: !byName));
         string verdict, why;
         if (hits.Count == 0) { verdict = "build"; why = "nothing in scope shares a word with it"; }
         else
@@ -1382,6 +1416,7 @@ order by 13 desc, 12 desc limit 600", c);
             {
                 "adopt" => $"use {hits[0].Container ?? ""}{(hits[0].Container != null ? "." : "")}{hits[0].Symbol} ({hits[0].Path}:{hits[0].Line}); {hits[0].Reference ?? "reference: give --from to check"}",
                 "extend" => $"extend {hits[0].Container ?? hits[0].Symbol} ({hits[0].Path}:{hits[0].Line}) instead of writing a new one",
+                "check" => $"read {hits[0].Container ?? ""}{(hits[0].Container != null ? "." : "")}{hits[0].Symbol} ({hits[0].Path}:{hits[0].Line}) and the other candidates before writing a new one",
                 _ => $"nothing close; the best match is {hits[0].Symbol} at {hits[0].Score:F2}",
             };
         }

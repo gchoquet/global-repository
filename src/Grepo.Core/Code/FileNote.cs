@@ -11,12 +11,13 @@ namespace Grepo.Core.Code;
 /// </summary>
 public static partial class FileNote
 {
-    /// <summary>Bump when the rules below change: every code file's note is recomputed on the next pass.</summary>
-    public const int Version = 1;
+    /// <summary>Bump when the rules below (or <see cref="SymbolText"/>'s) change: every code file's note and its definitions'
+    /// search text are recomputed on the next pass (2: per-definition text; 3: description keys).</summary>
+    public const int Version = 3;
     public const int HeadBytes = 64 * 1024;
     public const int MaxDoc = 200;
 
-    public sealed record Def(string Name, string Kind, int Line, string? Container);
+    public sealed record Def(string Name, string Kind, int Line, string? Container, int EndLine = 0, string? Signature = null);
 
     private static readonly HashSet<string> TypeKinds = new(StringComparer.Ordinal)
         { "class", "interface", "struct", "enum", "record", "trait", "type", "object", "impl" };
@@ -184,7 +185,7 @@ public static partial class FileNote
     [GeneratedRegex(@"<see(?:also)?\s+(?:cref|langword|href)=""(?:[A-Z]:)?(?<n>[^""]+)""\s*/?>")] private static partial Regex CrefTag();
     [GeneratedRegex(@"</?[a-zA-Z][^>]*>")] private static partial Regex XmlTag();
     [GeneratedRegex(@"(?<=\s|^)@(?:param|returns?|throws|type|example|see|since|author|version)\b[^.]*", RegexOptions.Multiline)] private static partial Regex JsDocTag();
-    [GeneratedRegex(@"/\*\*?|\*/|^\s*\*|(?<=\s)\*(?=\s)|///?|'''|<#|#>|(?<=^|\s)#+|(?<=^|\s)--+|(?<=^|\s)REM\b", RegexOptions.Multiline | RegexOptions.IgnoreCase)] private static partial Regex Markers();
+    [GeneratedRegex(@"/\*\*?|\*/|^\s*\*(?!/)|(?<=\s)\*(?=\s)|///?|'''|<#|#>|(?<=^|\s)#+|(?<=^|\s)--+|(?<=^|\s)REM\b", RegexOptions.Multiline | RegexOptions.IgnoreCase)] private static partial Regex Markers();
     [GeneratedRegex(@"\.(?:SYNOPSIS|DESCRIPTION|NOTES)\b", RegexOptions.IgnoreCase)] private static partial Regex PsKeyword();
     [GeneratedRegex(@"\s+")] private static partial Regex Spaces();
     [GeneratedRegex(@"(?<!\b(?:e\.g|i\.e|etc|vs|approx|No|Fig|cf))[.!?](?=\s|$)")] private static partial Regex SentenceEnd();
